@@ -20,7 +20,11 @@ export default defineNuxtConfig({
       meta: [
         { name: 'viewport', content: 'width=device-width, initial-scale=1' },
       ],
-      link: [{ rel: 'icon', href: storeConfig.favicon }],
+      link: [
+        { rel: 'icon', href: storeConfig.favicon, sizes: 'any' },
+        { rel: 'apple-touch-icon', href: '/apple-touch-icon.png' },
+        { rel: 'manifest', href: '/site.webmanifest' },
+      ],
     },
   },
 
@@ -81,7 +85,7 @@ export default defineNuxtConfig({
       },
     },
     // Files in /public keep their names when replaced, so cache for a week (not "immutable").
-    ...Object.fromEntries(['/logo-640.webp', '/logo-96.webp', '/logo.jpg', '/favicon.ico'].map(path => [path, {
+    ...Object.fromEntries(['/logo-640.webp', '/logo-96.webp', '/logo.jpg', '/favicon.ico', '/apple-touch-icon.png', '/icon-192.png', '/icon-512.png'].map(path => [path, {
       headers: { 'Cache-Control': 'public, max-age=604800' },
     }])),
     // Personal / transactional pages: never indexed, never cached by proxies.

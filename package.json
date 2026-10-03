@@ -18,7 +18,8 @@
     "demo:load": "node scripts/demo-data.mjs",
     "demo:remove": "node scripts/demo-data.mjs --remove",
     "docs:api": "node scripts/generate-api-docs.mjs",
-    "backup": "sh deploy/backup.sh"
+    "backup": "sh deploy/backup.sh",
+    "icons": "node scripts/generate-icons.mjs"
   },
   "dependencies": {
     "@node-rs/argon2": "^2.2.1",

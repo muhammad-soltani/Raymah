@@ -71,6 +71,15 @@
     max-width: 100%;
     height: auto;
   }
+
+  /*
+   * Grid items default to min-width:auto, so one wide child (a scrollable menu, a row of
+   * fixed-width cells) stretches the whole column past the screen on phones. Let them shrink;
+   * :where() keeps this at zero specificity so explicit min-w-* utilities still win.
+   */
+  :where(.grid) > * {
+    min-width: 0;
+  }
 }
 
 @layer components {

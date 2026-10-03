@@ -48,6 +48,7 @@ pnpm dev                    # http://localhost:8200
 | `pnpm db:studio` | Browse the database |
 | `pnpm demo:load` / `pnpm demo:remove` | Add / remove demo products and blog posts |
 | `pnpm docs:api` | Regenerate `docs/api.md` from the route files |
+| `pnpm icons` | Rebuild the favicon and home-screen icons from `public/logo.jpg` |
 | `pnpm backup` | Back up the database and images to `backups/` (see docs/deployment.md) |
 
 ## Authentication & admin access

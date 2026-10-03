@@ -18,8 +18,9 @@ const links: { to: string, label: string, icon: IconName }[] = [
 
 <template>
   <DefaultLayout>
-    <div class="container-page grid gap-6 py-8 md:grid-cols-[16rem_1fr] md:gap-8 md:py-12">
-      <aside class="flex flex-col gap-4">
+    <!-- minmax(0,1fr): the scrollable mobile menu must not stretch the column (grid items default to min-width:auto). -->
+    <div class="container-page grid grid-cols-[minmax(0,1fr)] gap-6 py-8 md:grid-cols-[16rem_minmax(0,1fr)] md:gap-8 md:py-12">
+      <aside class="flex min-w-0 flex-col gap-4">
         <div class="flex items-center gap-3 rounded-lg border border-border bg-surface p-4">
           <div class="grid size-11 shrink-0 place-items-center rounded-full bg-accent text-accent-fg">
             <UiIcon name="user" />
