@@ -25,6 +25,18 @@ declare module 'h3' {
   }
 }
 
+/**
+ * Whether this request reached us over HTTPS — directly, or via a trusted proxy/CDN that
+ * terminated TLS (X-Forwarded-Proto). Decides the cookie's Secure flag: a Secure cookie sent
+ * over plain HTTP is silently dropped by the browser, which looks like "login does nothing".
+ */
+export function isHttpsRequest(event: H3Event): boolean {
+  const { trustProxy } = useRuntimeConfig(event)
+  return getRequestProtocol(event, { xForwardedProto: Boolean(trustProxy) }) === 'https'
+}
+
+let warnedInsecure = false
+
 export function getClientIp(event: H3Event): string | null {
   const { trustProxy } = useRuntimeConfig(event)
   return getRequestIP(event, { xForwardedFor: Boolean(trustProxy) }) ?? null
@@ -71,9 +83,15 @@ export async function startSession(event: H3Event, userId: string) {
     userAgent: getRequestHeader(event, 'user-agent') ?? null,
     ip: getClientIp(event),
   })
+  const secure = isHttpsRequest(event)
+  if (!secure && useAppContext().appUrl.startsWith('https://') && !warnedInsecure) {
+    warnedInsecure = true
+    console.warn(`[auth] NUXT_PUBLIC_APP_URL is ${useAppContext().appUrl} but login requests arrive over plain HTTP. `
+      + 'Serve the site over HTTPS (or set NUXT_TRUST_PROXY=true if a proxy/CDN terminates TLS); session cookies are not marked Secure.')
+  }
   setCookie(event, SESSION_COOKIE, token, {
     httpOnly: true,
-    secure: useAppContext().secureCookies,
+    secure,
     sameSite: 'lax',
     path: '/',
     maxAge: COOKIE_MAX_AGE_S,

@@ -45,7 +45,7 @@ export async function setupTestDb() {
   const recorder = createRecordingSms()
   const uploadDir = mkdtempSync(join(tmpdir(), 'raymah-test-'))
   const payment = createFakeGateway('http://localhost:8200')
-  setAppContext({ db, sms: recorder.sms, storage: createLocalStorage(uploadDir), payment, appUrl: 'http://localhost:8200', authSecret: 'test-secret-that-is-at-least-32-characters', secureCookies: false })
+  setAppContext({ db, sms: recorder.sms, storage: createLocalStorage(uploadDir), payment, appUrl: 'http://localhost:8200', authSecret: 'test-secret-that-is-at-least-32-characters' })
 
   async function reset() {
     await db.execute(sql`truncate users, sessions, otp_codes, rate_limit_events, addresses, orders, carts, reviews, blog_posts, blog_categories, contact_messages, products, categories, attributes, tags, media restart identity cascade`)

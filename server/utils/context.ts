@@ -15,8 +15,6 @@ export interface AppContext {
   /** Public base URL, e.g. https://raymah.ir (used for payment callbacks). */
   appUrl: string
   authSecret: string
-  /** Cookies get the Secure flag when the app is served over HTTPS. */
-  secureCookies: boolean
 }
 
 let context: AppContext | undefined
@@ -34,7 +32,6 @@ export function useAppContext(): AppContext {
       payment: createPaymentGateway(config),
       appUrl: config.public.appUrl,
       authSecret: config.authSecret,
-      secureCookies: config.public.appUrl.startsWith('https://'),
     }
   }
   return context

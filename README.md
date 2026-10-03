@@ -2,7 +2,7 @@
 
 A Persian (RTL) online shop for handmade products, built as a reusable e-commerce platform: Raymah is the first store, and another store can run on the same code with its own settings, branding and data.
 
-**Features:** catalog with product variants, search and filters; cart and checkout with Zarinpal payment; customer accounts with SMS login; reviews, blog and pages; contact inbox; admin panel with dashboard, reports, users, roles and settings. The site is SEO-ready (sitemap, structured data) and runs in Docker with automatic HTTPS.
+**Features:** catalog with product variants, search and filters; cart and checkout with Zarinpal payment; customer accounts with SMS login; reviews, blog and pages; contact inbox; admin panel with dashboard, reports, users, roles and settings. The site is SEO-ready (sitemap, structured data) and runs in Docker.
 
 | Document | What's in it |
 |---|---|
@@ -169,6 +169,7 @@ See [.env.example](.env.example). Secrets live only in `.env`, which git ignores
 ## Production
 
 See **[docs/deployment.md](docs/deployment.md)**. In short:
-1. Set `COMPOSE_FILE=docker-compose.yml:docker-compose.prod.yml`, `SITE_DOMAIN=raymah.ir`, `ACME_EMAIL`, `NUXT_PUBLIC_APP_URL=https://raymah.ir`, strong secrets, Kavenegar and Zarinpal in `.env`.
-2. Run `docker compose up -d --build`. Caddy gets HTTPS certificates automatically.
-3. Schedule `deploy/backup.sh` daily with cron, and copy `backups/` off the server.
+1. In `.env`, set `APP_PORT=80`, `NUXT_PUBLIC_APP_URL` to the address customers use, strong secrets, and the Kavenegar and Zarinpal settings.
+2. Put HTTPS in front (a CDN such as ArvanCloud, or your hosting panel) and set `NUXT_TRUST_PROXY=true`.
+3. Run `docker compose up -d --build`, then schedule `deploy/backup.sh` daily.
+4. To work with the database from your PC, use an SSH tunnel, or set `POSTGRES_BIND=0.0.0.0` with a firewall rule for your IP (§6 of the guide).

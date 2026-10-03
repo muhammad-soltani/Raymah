@@ -1,5 +1,16 @@
 # Full stack: `docker compose up -d --build`
 # Database only (for `pnpm dev` on the host): `docker compose up -d db`
+#
+# Ports (set in .env):
+#   APP_PORT       public port of the shop (8200 locally, 80 on a server)
+#   POSTGRES_BIND  where the database listens: 127.0.0.1 = this machine only (default),
+#                  0.0.0.0 = reachable over the internet — read docs/deployment.md first.
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
 
 services:
   db:
@@ -10,7 +21,7 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
       POSTGRES_DB: ${POSTGRES_DB:-raymah}
     ports:
-      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
+      - "${POSTGRES_BIND:-127.0.0.1}:${POSTGRES_PORT:-5432}:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
@@ -18,6 +29,7 @@ services:
       interval: 5s
       timeout: 5s
       retries: 10
+    logging: *logging
 
   app:
     build: .
@@ -33,6 +45,7 @@ services:
       - "${APP_PORT:-8200}:3000"
     volumes:
       - uploads:/app/uploads
+    logging: *logging
 
 volumes:
   pgdata:
