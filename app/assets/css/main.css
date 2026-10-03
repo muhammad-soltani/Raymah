@@ -1,0 +1,126 @@
+@import "tailwindcss";
+@import "./tokens.css";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* Expose design tokens to Tailwind utilities: bg-surface, text-muted, border-border, … */
+@theme inline {
+  --font-sans: "Vazirmatn", ui-sans-serif, system-ui, sans-serif;
+
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-surface-muted: var(--surface-muted);
+  --color-text: var(--text);
+  --color-muted: var(--text-muted);
+  --color-border: var(--border);
+  --color-primary: var(--primary);
+  --color-primary-hover: var(--primary-hover);
+  --color-primary-fg: var(--primary-fg);
+  --color-secondary: var(--secondary);
+  --color-accent: var(--accent);
+  --color-accent-fg: var(--accent-fg);
+  --color-success: var(--success);
+  --color-warning: var(--warning);
+  --color-danger: var(--danger);
+  --color-info: var(--info);
+  --color-ring: var(--ring);
+  --color-chart-1: var(--chart-1);
+  --color-chart-grid: var(--chart-grid);
+
+  --radius-sm: var(--radius-sm);
+  --radius-md: var(--radius-md);
+  --radius-lg: var(--radius-lg);
+  --radius-xl: var(--radius-xl);
+
+  --shadow-card: var(--shadow-card);
+  --shadow-pop: var(--shadow-pop);
+}
+
+@layer base {
+  html {
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+
+  body {
+    min-height: 100dvh;
+    background: var(--bg);
+    line-height: 1.8;
+  }
+
+  h1, h2, h3, h4 {
+    line-height: 1.4;
+    font-weight: 700;
+    color: var(--text);
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+
+  ::selection {
+    background: var(--accent);
+    color: var(--accent-fg);
+  }
+
+  img {
+    max-width: 100%;
+    height: auto;
+  }
+}
+
+@layer components {
+  .container-page {
+    width: 100%;
+    max-width: 80rem;
+    margin-inline: auto;
+    padding-inline: 1rem;
+  }
+
+  @media (min-width: 768px) {
+    .container-page {
+      padding-inline: 2rem;
+    }
+  }
+
+  /* Typography for rendered Markdown (articles, pages). */
+  .prose {
+    line-height: 2;
+    color: var(--text);
+    overflow-wrap: anywhere;
+  }
+  .prose > * + * { margin-top: 1.1em; }
+  .prose h2 { font-size: 1.5rem; margin-top: 2em; }
+  .prose h3 { font-size: 1.25rem; margin-top: 1.75em; }
+  .prose h4 { font-size: 1.1rem; margin-top: 1.5em; }
+  .prose a { color: var(--primary); text-decoration: underline; text-underline-offset: 3px; }
+  .prose strong { font-weight: 700; }
+  .prose ul, .prose ol { padding-inline-start: 1.5em; }
+  .prose ul { list-style: disc; }
+  .prose ol { list-style: persian; }
+  .prose li + li { margin-top: 0.4em; }
+  .prose blockquote {
+    border-inline-start: 4px solid var(--accent);
+    padding-inline-start: 1em;
+    color: var(--text-muted);
+  }
+  .prose img { border-radius: var(--radius-lg); margin-inline: auto; }
+  .prose hr { border-color: var(--border); margin-block: 2em; }
+  .prose code { background: var(--surface-muted); border-radius: var(--radius-sm); padding: 0.1em 0.35em; font-size: 0.9em; }
+  .prose pre { background: var(--surface-muted); border-radius: var(--radius-md); padding: 1em; overflow-x: auto; direction: ltr; }
+  .prose pre code { background: none; padding: 0; }
+  .prose table { width: 100%; border-collapse: collapse; font-size: 0.95em; }
+  .prose th, .prose td { border: 1px solid var(--border); padding: 0.5em 0.75em; text-align: start; }
+  .prose th { background: var(--surface-muted); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

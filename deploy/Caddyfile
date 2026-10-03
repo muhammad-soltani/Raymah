@@ -1,0 +1,36 @@
+# Production reverse proxy: automatic HTTPS (Let's Encrypt), HSTS, compression, upload size limit.
+# SITE_DOMAIN and ACME_EMAIL come from .env (see docs/deployment.md).
+
+{
+	email {$ACME_EMAIL}
+}
+
+# Canonical host is the bare domain.
+www.{$SITE_DOMAIN} {
+	redir https://{$SITE_DOMAIN}{uri} permanent
+}
+
+{$SITE_DOMAIN} {
+	# Responses the app already compressed (HTML, built assets) are passed through untouched.
+	encode zstd gzip
+
+	# Up to 10 images × 10 MB per upload request, plus form overhead.
+	request_body {
+		max_size 110MB
+	}
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		-Server
+	}
+
+	reverse_proxy app:3000 {
+		# The app reads the real client IP from X-Forwarded-For (NUXT_TRUST_PROXY=true).
+		header_up X-Forwarded-Proto https
+	}
+
+	log {
+		output stdout
+		format json
+	}
+}
