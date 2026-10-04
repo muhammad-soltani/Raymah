@@ -13,10 +13,17 @@ export function formatNumber(value: number): string {
   return tomanFormatter.format(value)
 }
 
-const jalaliDate = new Intl.DateTimeFormat('fa-IR-u-ca-persian', { year: 'numeric', month: 'long', day: 'numeric' })
+// Always Tehran time: the server (often UTC) and the visitor's browser must render the same text.
+const jalaliDate = new Intl.DateTimeFormat('fa-IR-u-ca-persian', { year: 'numeric', month: 'long', day: 'numeric', timeZone: 'Asia/Tehran' })
+const clockTime = new Intl.DateTimeFormat('fa-IR', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Tehran' })
 
 export function formatDate(date: Date | string): string {
   return jalaliDate.format(typeof date === 'string' ? new Date(date) : date)
+}
+
+/** Time of day in Tehran, e.g. «۱۴:۳۰». */
+export function formatTime(date: Date | string): string {
+  return clockTime.format(typeof date === 'string' ? new Date(date) : date)
 }
 
 export function jalaliYear(date: Date = new Date()): string {

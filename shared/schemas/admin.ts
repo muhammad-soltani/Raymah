@@ -1,5 +1,7 @@
 import { z } from 'zod'
+import { isValidCardNumber, isValidSheba, normalizeDigits, normalizeSheba } from '../utils/bank'
 import { HEX_COLOR } from '../utils/color'
+import { PAYMENT_METHODS } from '../utils/payment-methods'
 import { ALL_PERMISSIONS } from '../utils/permissions'
 
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'تاریخ نامعتبر است.')
@@ -52,3 +54,20 @@ export const storeSettingsSchema = z.object({
 
 export type StoreSettingsInput = z.output<typeof storeSettingsSchema>
 export type RoleInput = z.output<typeof roleInputSchema>
+
+const bankDigits = (v: string) => normalizeDigits(v)
+
+/** Payment methods page: which methods are offered, and the card for card-to-card. */
+export const paymentSettingsSchema = z.object({
+  enabled: z.partialRecord(z.enum(PAYMENT_METHODS), z.boolean()),
+  cardToCard: z.object({
+    cardNumber: z.string().transform(bankDigits).refine(v => v === '' || isValidCardNumber(v), 'شماره کارت معتبر نیست (۱۶ رقم).'),
+    holderName: z.string().trim().max(80).default(''),
+    bankName: z.string().trim().max(50).default(''),
+    sheba: z.string().transform(normalizeSheba).refine(v => v === '' || isValidSheba(v), 'شماره شبا معتبر نیست (IR و ۲۴ رقم).'),
+    instructions: z.string().trim().max(500).default(''),
+    reserveHours: z.number().int().min(1, 'حداقل ۱ ساعت.').max(168, 'حداکثر ۱۶۸ ساعت (یک هفته).'),
+  }),
+})
+
+export type PaymentSettingsInput = z.output<typeof paymentSettingsSchema>

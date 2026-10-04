@@ -2,6 +2,7 @@
 import type { ApiSuccess } from '#shared/types/api'
 import type { AdminOrderDetail } from '#shared/types/commerce'
 import { ORDER_STATUS_LABELS, type OrderStatus } from '#shared/utils/order-status'
+import { PAYMENT_ATTEMPT_LABELS, PAYMENT_METHOD_LABELS, PAYMENT_METHODS, type PaymentMethod } from '#shared/utils/payment-methods'
 
 definePageMeta({ layout: 'admin', middleware: 'admin' })
 
@@ -48,7 +49,38 @@ async function changeStatus() {
   }
 }
 
-const paymentLabels = { pending: 'در انتظار', verifying: 'در حال بررسی', paid: 'موفق', failed: 'ناموفق' } as const
+const providerLabel = (provider: string) =>
+  (PAYMENT_METHODS as readonly string[]).includes(provider) ? PAYMENT_METHOD_LABELS[provider as PaymentMethod] : provider
+const attemptTone = (status: keyof typeof PAYMENT_ATTEMPT_LABELS) =>
+  status === 'paid' ? 'success' : status === 'failed' ? 'danger' : status === 'review' ? 'info' : 'warning'
+
+// ---------- card-to-card review ----------
+const { refresh: refreshBadges } = useAdminBadges()
+const inReview = computed(() => order.value.payments.find(p => p.status === 'review') ?? null)
+const rejectNote = ref('')
+const reviewing = ref<'approve' | 'reject' | null>(null)
+
+async function review(approve: boolean) {
+  if (!inReview.value) return
+  if (approve && !confirm(`واریز ${formatPrice(inReview.value.amount)} در حساب دیده شد؟ سفارش «پرداخت شده» می‌شود.`)) return
+  reviewing.value = approve ? 'approve' : 'reject'
+  fields.value = {}
+  try {
+    data.value = await $fetch<ApiSuccess<AdminOrderDetail>>(`/api/v1/admin/orders/${order.value.id}/card-review`, {
+      method: 'POST',
+      body: { paymentId: inReview.value.id, approve, note: approve ? null : rejectNote.value },
+    })
+    rejectNote.value = ''
+    toast.success(approve ? 'پرداخت تأیید شد و سفارش پرداخت‌شده است.' : 'پرداخت رد شد و به مشتری اطلاع داده شد.')
+    await refreshBadges()
+  } catch (e) {
+    const parsed = parseApiError(e)
+    fields.value = parsed.fields
+    toast.error(Object.values(parsed.fields)[0] ?? parsed.message)
+  } finally {
+    reviewing.value = null
+  }
+}
 </script>
 
 <template>
@@ -63,6 +95,31 @@ const paymentLabels = { pending: 'در انتظار', verifying: 'در حال ب
 
     <div class="grid gap-6 xl:grid-cols-[1fr_22rem]">
       <div class="flex min-w-0 flex-col gap-6">
+        <UiCard v-if="inReview?.receipt" class="flex flex-col gap-4 border-info/40">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <h2 class="text-lg">تأیید واریز کارت به کارت</h2>
+            <UiBadge tone="info">در انتظار تأیید</UiBadge>
+          </div>
+          <p class="text-sm text-muted">واریز را در حساب بانکی فروشگاه بررسی کنید و سپس تأیید یا رد کنید.</p>
+          <dl class="grid grid-cols-[auto_1fr] gap-x-6 gap-y-2 text-sm">
+            <dt class="text-muted">مبلغ سفارش</dt><dd class="font-medium">{{ formatPrice(inReview.amount) }}</dd>
+            <dt class="text-muted">شماره پیگیری</dt><dd dir="ltr" class="text-end font-medium sm:text-start">{{ inReview.receipt.referenceNumber }}</dd>
+            <dt class="text-muted">کارت مبدأ</dt><dd dir="ltr" class="text-end sm:text-start">**** {{ inReview.receipt.cardLast4 }}</dd>
+            <dt class="text-muted">زمان واریز</dt><dd>{{ inReview.receipt.paidAt }}</dd>
+            <dt class="text-muted">ثبت در سایت</dt><dd>{{ formatDate(inReview.receipt.submittedAt) }} — {{ formatTime(inReview.receipt.submittedAt) }}</dd>
+            <template v-if="inReview.receipt.note"><dt class="text-muted">توضیح مشتری</dt><dd class="whitespace-pre-line">{{ inReview.receipt.note }}</dd></template>
+          </dl>
+          <div v-if="can('order.manage')" class="flex flex-col gap-3 border-t border-border pt-4">
+            <UiTextarea v-model="rejectNote" label="دلیل رد (فقط برای رد کردن؛ به مشتری نمایش داده می‌شود)" rows="2" maxlength="300" :error="fields.note" />
+            <div class="flex flex-wrap gap-2">
+              <UiButton :loading="reviewing === 'approve'" :disabled="reviewing !== null" @click="review(true)">
+                <UiIcon name="check" :size="18" /> تأیید واریز
+              </UiButton>
+              <UiButton variant="danger" :loading="reviewing === 'reject'" :disabled="reviewing !== null" @click="review(false)">رد واریز</UiButton>
+            </div>
+          </div>
+        </UiCard>
+
         <UiCard>
           <h2 class="mb-2 text-lg">کالاها</h2>
           <CommerceOrderItems :items="order.items" />
@@ -77,10 +134,11 @@ const paymentLabels = { pending: 'در انتظار', verifying: 'در حال ب
           <ul v-else class="divide-y divide-border text-sm">
             <li v-for="p in order.payments" :key="p.id" class="flex flex-wrap items-center justify-between gap-2 py-3">
               <div>
-                <p class="font-medium">{{ p.provider }} · {{ formatPrice(p.amount) }}</p>
+                <p class="font-medium">{{ providerLabel(p.provider) }} · {{ formatPrice(p.amount) }}</p>
                 <p class="text-xs text-muted">{{ formatDate(p.createdAt) }}<template v-if="p.refId"> · کد پیگیری <span dir="ltr">{{ p.refId }}</span></template><template v-if="p.cardPan"> · کارت <span dir="ltr">{{ p.cardPan }}</span></template></p>
+                <p v-if="p.reviewNote" class="text-xs text-danger">دلیل رد: {{ p.reviewNote }}</p>
               </div>
-              <UiBadge :tone="p.status === 'paid' ? 'success' : p.status === 'failed' ? 'danger' : 'warning'">{{ paymentLabels[p.status] }}</UiBadge>
+              <UiBadge :tone="attemptTone(p.status)">{{ PAYMENT_ATTEMPT_LABELS[p.status] }}</UiBadge>
             </li>
           </ul>
         </UiCard>
@@ -90,7 +148,7 @@ const paymentLabels = { pending: 'در انتظار', verifying: 'در حال ب
           <ol class="flex flex-col gap-3 text-sm">
             <li v-for="(h, i) in [...order.history].reverse()" :key="i" class="border-s-2 border-border ps-3">
               <p class="font-medium">{{ ORDER_STATUS_LABELS[h.status] }}</p>
-              <p class="text-xs text-muted">{{ formatDate(h.createdAt) }} — {{ new Date(h.createdAt).toLocaleTimeString('fa-IR', { hour: '2-digit', minute: '2-digit' }) }}</p>
+              <p class="text-xs text-muted">{{ formatDate(h.createdAt) }} — {{ formatTime(h.createdAt) }}</p>
               <p v-if="h.note" class="mt-1 text-xs text-muted">{{ h.note }}</p>
             </li>
           </ol>

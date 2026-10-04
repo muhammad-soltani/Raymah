@@ -2,7 +2,7 @@
 
 A Persian (RTL) online shop for handmade products, built as a reusable e-commerce platform: Raymah is the first store, and another store can run on the same code with its own settings, branding and data.
 
-**Features:** catalog with product variants, search and filters; cart and checkout with Zarinpal payment; customer accounts with SMS login; reviews, blog and pages; contact inbox; admin panel with dashboard, reports, users, roles and settings. The site is SEO-ready (sitemap, structured data) and runs in Docker.
+**Features:** catalog with product variants, search and filters; cart and checkout with Zarinpal, SnappPay, DigiPay and card-to-card payment (switchable in admin); customer accounts with SMS login; reviews, blog and pages; contact inbox; admin panel with dashboard, reports, users, roles and settings. The site is SEO-ready (sitemap, structured data) and runs in Docker.
 
 | Document | What's in it |
 |---|---|
@@ -56,9 +56,7 @@ pnpm dev                    # http://localhost:8200
 - Customers sign in with their mobile number and a 5-digit SMS code. The first sign-in creates the account. Setting a password is optional (Account → Security).
 - **First admin:** set `NUXT_ADMIN_PHONE=09xxxxxxxxx` in `.env` and restart. On startup that number gets the `admin` role. Sign in with it and open `/admin`.
 - Roles and permissions: permission keys live in `shared/utils/permissions.ts` and are synced to the DB on startup. `admin` always has every permission.
-- **SMS:** `NUXT_SMS_PROVIDER=console` prints codes to the server log (`docker compose logs -f app`). For real SMS:
-  1. In the Kavenegar panel, create a **Verify (lookup)** template whose text contains `%token`, e.g. `کد ورود شما به رایماه: %token`.
-  2. Set `NUXT_SMS_PROVIDER=kavenegar`, `NUXT_KAVENEGAR_API_KEY` and `NUXT_KAVENEGAR_OTP_TEMPLATE=<template name>`.
+- **SMS:** `NUXT_SMS_PROVIDER=console` prints codes to the server log (`docker compose logs -f app`). For real SMS use `melipayamak` (an approved pattern containing `{0}`, its bodyId in `NUXT_MELIPAYAMAK_OTP_BODY_ID`, plus username and password/API key) or `kavenegar`. Setup steps are in docs/deployment.md.
 - OTP rules: codes expire after 2 minutes, allow 5 attempts, and can be resent after 60 seconds. Limits are 5 per phone and 20 per IP per hour.
 - In production behind a reverse proxy, set `NUXT_TRUST_PROXY=true` so rate limits see real client IPs. Serve over HTTPS (`NUXT_PUBLIC_APP_URL=https://raymah.ir`) so cookies get the `Secure` flag.
 
@@ -76,20 +74,25 @@ pnpm dev                    # http://localhost:8200
 
 - Guests can fill a cart, which is stored in the browser. Login is required at checkout, and the guest cart is merged into the account at login.
 - Prices, stock and totals are always computed on the server. The cart flags items that became unavailable or out of stock, had their quantity lowered, or changed price.
-- Placing an order reserves the stock immediately, for 30 minutes. If the order is not paid by then, it fails and the stock returns automatically (checked every minute).
+- Placing an order reserves the stock immediately: for 30 minutes with an online gateway, or for the hours set in admin (default 24) with card-to-card. If the order is not paid by then, it fails and the stock returns automatically (checked every minute).
 - Payment success is decided only by server-side verification with the gateway. The callback is idempotent, and a paid order empties the purchased items from the cart.
 - Order statuses: `pending → paid → processing → preparing → shipped → completed` (or `cancelled` / `failed`). Invalid jumps are rejected. Shipping requires a tracking code. Cancelling a paid order returns its stock and marks it **refund required**.
 - The customer gets an SMS when an order is paid, shipped or cancelled.
 - Shipping is a flat fee, free above a threshold. Both are set in `store.config.ts` under `shipping` (in Rial) and will be editable in admin Settings.
 
-### Payment gateway
+### Payment methods
 
-| `NUXT_PAYMENT_PROVIDER` | Behaviour |
+The customer picks a method at checkout. A method is offered when it is **switched on** in Admin → روش‌های پرداخت **and** set up:
+
+| Method | Set up by |
 |---|---|
-| `fake` (default) | Built-in test bank page at `/payment/fake-gateway`. No money moves. **Do not use in production.** |
-| `zarinpal` | Zarinpal API v4. Set `NUXT_ZARINPAL_MERCHANT_ID`. `NUXT_ZARINPAL_SANDBOX=true` uses the Zarinpal sandbox. |
+| Zarinpal | `NUXT_ZARINPAL_MERCHANT_ID` (`NUXT_ZARINPAL_SANDBOX=true` for the sandbox) |
+| SnappPay (instalments) | `NUXT_SNAPPPAY_*` (five values from SnappPay). Only offered when SnappPay accepts the cart total. |
+| DigiPay | `NUXT_DIGIPAY_*`. Credit/BNPL purchases are reported as delivered when the order is marked shipped. |
+| Card-to-card | Card number and holder name on the admin page. The customer transfers, then enters the reference number; an admin approves or rejects it on the order page. |
+| Test gateway | `NUXT_PAYMENT_PROVIDER=fake`: a built-in bank page at `/payment/fake-gateway`. No money moves; refused on an `https://` site. |
 
-The gateway sends customers back to `NUXT_PUBLIC_APP_URL/api/v1/payments/callback`, so `NUXT_PUBLIC_APP_URL` must be the real public address (e.g. `https://raymah.ir`) in production.
+Gateways send customers back to `NUXT_PUBLIC_APP_URL/api/v1/payments/callback/<gateway>`, so `NUXT_PUBLIC_APP_URL` must be the real public address (e.g. `https://raymah.ir`) in production. Details: docs/deployment.md → *Payment methods*.
 
 ## Content
 
@@ -170,7 +173,7 @@ See [.env.example](.env.example). Secrets live only in `.env`, which git ignores
 ## Production
 
 See **[docs/deployment.md](docs/deployment.md)**. In short:
-1. In `.env`, set `APP_PORT=80`, `NUXT_PUBLIC_APP_URL` to the address customers use, strong secrets, and the Kavenegar and Zarinpal settings.
+1. In `.env`, set `APP_PORT=80`, `NUXT_PUBLIC_APP_URL` to the address customers use, strong secrets, and the SMS and payment gateway settings.
 2. Put HTTPS in front (a CDN such as ArvanCloud, or your hosting panel) and set `NUXT_TRUST_PROXY=true`.
 3. Run `docker compose up -d --build`, then schedule `deploy/backup.sh` daily.
 4. To work with the database from your PC, use an SSH tunnel, or set `POSTGRES_BIND=0.0.0.0` with a firewall rule for your IP (§6 of the guide).

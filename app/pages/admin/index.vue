@@ -65,6 +65,7 @@ const toProcess = computed(() => d.value?.statusCounts?.find(s => s.status === '
               <NuxtLink :to="`/admin/orders/${o.id}`" class="flex items-center gap-3 py-2.5 text-sm hover:text-primary">
                 <span class="font-medium">#{{ formatNumber(o.number) }}</span>
                 <span class="min-w-0 flex-1 truncate text-muted">{{ o.customerName }}</span>
+                <UiBadge v-if="o.awaitingReview" tone="warning">واریز</UiBadge>
                 <CommerceOrderStatusBadge :status="o.status" />
                 <span class="w-28 shrink-0 text-end tabular-nums">{{ formatPrice(o.total) }}</span>
               </NuxtLink>

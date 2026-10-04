@@ -1,13 +1,13 @@
-import { handlePaymentCallback } from '~~/server/services/order'
+import { handleLegacyPaymentCallback } from '~~/server/services/order'
 
 /**
- * The gateway sends the customer back here. Verification happens server-side; the query
- * string is only used to find the payment. Always ends with a redirect to the result page.
+ * Callback address used before each gateway got its own (/callback/<gateway>). Kept so payments
+ * started before an upgrade still complete. Always ends with a redirect to the result page.
  */
 export default defineEventHandler(async (event) => {
   let orderId: string | null = null
   try {
-    orderId = await handlePaymentCallback(getQuery(event))
+    orderId = await handleLegacyPaymentCallback(getQuery(event))
   } catch (error) {
     console.error('[payment] callback failed', error)
   }

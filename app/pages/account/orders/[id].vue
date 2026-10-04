@@ -2,6 +2,7 @@
 import type { ApiSuccess } from '#shared/types/api'
 import type { OrderDetail } from '#shared/types/commerce'
 import { ORDER_STATUS_LABELS } from '#shared/utils/order-status'
+import { PAYMENT_METHOD_LABELS } from '#shared/utils/payment-methods'
 
 definePageMeta({ layout: 'account', middleware: 'auth' })
 
@@ -13,6 +14,8 @@ useSeoMeta({ title: () => `سفارش ${formatNumber(order.value.number)}`, robo
 
 const { pay, paying } = usePayOrder()
 const paid = computed(() => order.value.payments.find(p => p.status === 'paid'))
+const cardToCard = computed(() => order.value.status === 'pending' && order.value.cardToCard ? order.value.cardToCard : null)
+const onUpdated = (updated: OrderDetail) => (data.value = { data: updated })
 </script>
 
 <template>
@@ -26,11 +29,12 @@ const paid = computed(() => order.value.payments.find(p => p.status === 'paid'))
         </h1>
         <p class="mt-1 text-sm text-muted">ثبت‌شده در {{ formatDate(order.createdAt) }}</p>
       </div>
-      <UiButton v-if="order.status === 'pending'" :loading="paying" @click="pay(order.id)">پرداخت سفارش</UiButton>
+      <UiButton v-if="order.status === 'pending' && !cardToCard" :loading="paying" @click="pay(order.id)">پرداخت سفارش</UiButton>
     </div>
 
-    <UiAlert v-if="order.status === 'pending' && order.reservedUntil" tone="warning">
-      این سفارش در انتظار پرداخت است. کالاها تا {{ new Date(order.reservedUntil).toLocaleTimeString('fa-IR', { hour: '2-digit', minute: '2-digit' }) }} برای شما رزرو شده‌اند.
+    <CommerceCardToCardPanel v-if="cardToCard" :order="order" :card="cardToCard" @updated="onUpdated" />
+    <UiAlert v-else-if="order.status === 'pending' && order.reservedUntil" tone="warning">
+      این سفارش در انتظار پرداخت است. کالاها تا {{ formatTime(order.reservedUntil) }} برای شما رزرو شده‌اند.
     </UiAlert>
     <UiAlert v-else-if="order.status === 'failed'" tone="danger">
       پرداخت این سفارش انجام نشد. کالاها همچنان در سبد خرید شما هستند و می‌توانید دوباره سفارش دهید.
@@ -65,6 +69,7 @@ const paid = computed(() => order.value.payments.find(p => p.status === 'paid'))
         <UiCard v-if="paid">
           <h2 class="mb-3 text-base">پرداخت</h2>
           <dl class="grid grid-cols-2 gap-y-2 text-sm">
+            <template v-if="order.paymentMethod"><dt class="text-muted">روش</dt><dd>{{ PAYMENT_METHOD_LABELS[order.paymentMethod] }}</dd></template>
             <dt class="text-muted">کد پیگیری</dt><dd dir="ltr" class="text-end">{{ paid.refId }}</dd>
             <dt class="text-muted">تاریخ</dt><dd>{{ formatDate(paid.verifiedAt ?? paid.createdAt) }}</dd>
           </dl>

@@ -1,5 +1,6 @@
 import { createConsoleSms } from './console'
 import { createKavenegarSms } from './kavenegar'
+import { createMelipayamakSms } from './melipayamak'
 import type { SmsProvider } from './types'
 
 export interface SmsConfig {
@@ -7,11 +8,23 @@ export interface SmsConfig {
   kavenegarApiKey: string
   kavenegarOtpTemplate: string
   kavenegarSender: string
+  melipayamakUsername: string
+  melipayamakPassword: string
+  melipayamakOtpBodyId: string
+  melipayamakSender: string
 }
 
 /** Picks the SMS implementation from config. Add new providers here. */
 export function createSmsProvider(config: SmsConfig): SmsProvider {
   switch (config.smsProvider) {
+    case 'melipayamak':
+      // String(): Nuxt parses numeric-looking env values (usernames, line numbers, ids) into numbers.
+      return createMelipayamakSms({
+        username: String(config.melipayamakUsername),
+        password: String(config.melipayamakPassword),
+        otpBodyId: String(config.melipayamakOtpBodyId),
+        sender: String(config.melipayamakSender) || undefined,
+      })
     case 'kavenegar':
       return createKavenegarSms({
         apiKey: config.kavenegarApiKey,

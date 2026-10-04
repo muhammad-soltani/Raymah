@@ -57,12 +57,31 @@ export default defineNuxtConfig({
     kavenegarApiKey: '',
     kavenegarOtpTemplate: '',
     kavenegarSender: '',
+    melipayamakUsername: '',
+    melipayamakPassword: '',
+    /** Id of the approved OTP pattern (bodyId); its text contains {0}. */
+    melipayamakOtpBodyId: '',
+    /** Own sender line for order notifications (optional). */
+    melipayamakSender: '',
     /** Where uploaded images are stored (a Docker volume in production). */
     uploadDir: './.data/uploads',
-    /** fake (development) | zarinpal */
+    /** "fake" adds the development gateway. Real gateways are enabled by their credentials below. */
     paymentProvider: 'fake',
     zarinpalMerchantId: '',
     zarinpalSandbox: true,
+    /** SnappPay: all five are given by SnappPay at onboarding (the base URL differs per merchant). */
+    snapppayBaseUrl: '',
+    snapppayUsername: '',
+    snapppayPassword: '',
+    snapppayClientId: '',
+    snapppayClientSecret: '',
+    digipayUsername: '',
+    digipayPassword: '',
+    digipayClientId: '',
+    digipayClientSecret: '',
+    digipaySandbox: false,
+    /** 11 = DigiPay's universal page (wallet, card, and credit if in the contract). */
+    digipayTicketType: 11,
     /** Only for staging copies served over HTTPS; never in the real shop. */
     allowFakePayments: false,
     public: {

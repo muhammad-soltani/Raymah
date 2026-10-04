@@ -24,7 +24,7 @@ const outcome = computed<'success' | 'failed' | 'checking' | 'unknown'>(() => {
   const o = order.value
   if (!o) return 'unknown'
   if (o.paymentStatus === 'paid' || o.paymentStatus === 'refund_required') return o.status === 'failed' ? 'failed' : 'success'
-  if (o.status === 'pending') return lastPayment.value?.status === 'verifying' || lastPayment.value?.status === 'pending' ? 'checking' : 'failed'
+  if (o.status === 'pending') return ['verifying', 'pending', 'review'].includes(lastPayment.value?.status ?? '') ? 'checking' : 'failed'
   return 'failed'
 })
 </script>

@@ -1,5 +1,6 @@
 import type { MediaAsset } from './catalog'
 import type { OrderPaymentStatus, OrderStatus } from '../utils/order-status'
+import type { PaymentAttemptStatus, PaymentMethod } from '../utils/payment-methods'
 
 export type CartIssue =
   | 'unavailable' // product/variant deleted, unpublished or deactivated
@@ -61,6 +62,9 @@ export interface OrderSummary {
   number: number
   status: OrderStatus
   paymentStatus: OrderPaymentStatus
+  paymentMethod: PaymentMethod | null
+  /** Card-to-card details submitted and waiting for an admin. */
+  awaitingReview: boolean
   total: number
   itemCount: number
   createdAt: string
@@ -73,15 +77,39 @@ export interface OrderHistoryEntry {
   createdAt: string
 }
 
+/** Card-to-card transfer details entered by the customer. */
+export interface CardReceipt {
+  /** Bank tracking / reference number of the transfer. */
+  referenceNumber: string
+  /** Last four digits of the card the customer paid from. */
+  cardLast4: string
+  /** When the transfer was made, as the customer wrote it (Jalali date and time). */
+  paidAt: string
+  note: string | null
+  submittedAt: string
+}
+
 export interface OrderPaymentData {
   id: string
   provider: string
   amount: number
-  status: 'pending' | 'verifying' | 'paid' | 'failed'
+  status: PaymentAttemptStatus
   refId: string | null
   cardPan: string | null
+  receipt: CardReceipt | null
+  /** Reason given by the admin when a card-to-card payment was rejected. */
+  reviewNote: string | null
   createdAt: string
   verifiedAt: string | null
+}
+
+/** Where to transfer for card-to-card, shown on the order page. */
+export interface CardToCardInfo {
+  cardNumber: string
+  holderName: string
+  bankName: string
+  sheba: string
+  instructions: string
 }
 
 export interface OrderDetail extends OrderSummary {
@@ -95,6 +123,8 @@ export interface OrderDetail extends OrderSummary {
   payments: OrderPaymentData[]
   /** Pending orders: when the stock reservation (and payment window) ends. */
   reservedUntil: string | null
+  /** Pending card-to-card orders: the account to transfer to. */
+  cardToCard: CardToCardInfo | null
 }
 
 export interface AdminOrderRow extends OrderSummary {
@@ -112,5 +142,17 @@ export interface AdminOrderDetail extends OrderDetail {
 export interface CheckoutResult {
   orderId: string
   number: number
+  /** Gateway page (absolute URL) or, for card-to-card, the order page on this site (path). */
   redirectUrl: string
+}
+
+/** A payment method as offered at checkout. */
+export interface CheckoutPaymentMethod {
+  method: PaymentMethod
+  label: string
+  description: string
+  /** False when the method is on but cannot take this order (e.g. outside SnappPay's credit limit). */
+  available: boolean
+  /** Why it is unavailable, or the gateway's own offer text. */
+  note: string | null
 }

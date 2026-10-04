@@ -1,4 +1,5 @@
 import type { OrderStatus } from '../utils/order-status'
+import type { PaymentMethod } from '../utils/payment-methods'
 import type { Permission } from '../utils/permissions'
 import type { OrderSummary } from './commerce'
 
@@ -82,4 +83,34 @@ export interface AdminRole {
   isSystem: boolean
   permissions: Permission[]
   userCount: number
+}
+
+/** Stored payment settings (the `payments` row of the settings table). */
+export interface PaymentSettings {
+  enabled: Partial<Record<PaymentMethod, boolean>>
+  cardToCard: {
+    cardNumber: string
+    holderName: string
+    bankName: string
+    sheba: string
+    instructions: string
+    reserveHours: number
+  }
+}
+
+/** One row of the admin Payment methods page. */
+export interface AdminPaymentMethod {
+  method: PaymentMethod
+  label: string
+  description: string
+  enabled: boolean
+  /** Credentials present (gateways) or card details filled in (card-to-card). */
+  configured: boolean
+  /** What is missing when not configured, e.g. the .env variables to set. */
+  setupHint: string | null
+}
+
+export interface AdminPaymentSettings {
+  methods: AdminPaymentMethod[]
+  cardToCard: PaymentSettings['cardToCard']
 }

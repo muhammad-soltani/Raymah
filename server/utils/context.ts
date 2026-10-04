@@ -1,4 +1,4 @@
-import { createPaymentGateway, type PaymentGateway } from '../providers/payment'
+import { createPaymentGateways, type PaymentGateway } from '../providers/payment'
 import { createSmsProvider, type SmsProvider } from '../providers/sms'
 import { createStorage, type StorageDriver } from '../providers/storage'
 import { useDb, type Database } from './db'
@@ -11,7 +11,8 @@ export interface AppContext {
   db: Database
   sms: SmsProvider
   storage: StorageDriver
-  payment: PaymentGateway
+  /** Configured online gateways by name (zarinpal, snapppay, digipay, fake). */
+  gateways: Map<string, PaymentGateway>
   /** Public base URL, e.g. https://raymah.ir (used for payment callbacks). */
   appUrl: string
   authSecret: string
@@ -29,7 +30,7 @@ export function useAppContext(): AppContext {
       db: useDb(),
       sms: createSmsProvider(config),
       storage: createStorage(config),
-      payment: createPaymentGateway(config),
+      gateways: createPaymentGateways(config),
       appUrl: config.public.appUrl,
       authSecret: config.authSecret,
     }

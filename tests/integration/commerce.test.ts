@@ -5,8 +5,10 @@ import { orders, productVariants, products, users } from '../../server/db/schema
 import { createAddress } from '../../server/services/address'
 import { addToCart, getCart, priceLines, removeFromCart } from '../../server/services/cart'
 import {
-  changeOrderStatus, createOrder, expireStaleOrders, getAdminOrder, getUserOrder, handlePaymentCallback, listUserOrders,
+  changeOrderStatus, createOrder, expireStaleOrders, getAdminOrder, getUserOrder, handlePaymentCallback, listAdminOrders, listUserOrders,
+  retryPayment, reviewCardPayment, submitCardReceipt,
 } from '../../server/services/order'
+import { checkoutMethods, getAdminPaymentSettings, savePaymentSettings } from '../../server/services/payment-settings'
 import { getAdminProduct, saveProduct, setProductStatus } from '../../server/services/product'
 import { AppError } from '../../server/utils/api'
 import { setupTestDb, TEST_DATABASE_URL } from './setup'
@@ -55,7 +57,7 @@ describe.skipIf(!TEST_DATABASE_URL)('commerce (integration)', () => {
   async function pay(orderId: string, success = true) {
     const payment = await t.db.query.payments.findFirst({ where: (p, { eq }) => eq(p.orderId, orderId), orderBy: (p, { desc }) => desc(p.createdAt) })
     t.payment.complete(payment!.authority!, success)
-    return handlePaymentCallback({ Authority: payment!.authority!, Status: success ? 'OK' : 'NOK' })
+    return handlePaymentCallback('fake', { Authority: payment!.authority!, Status: success ? 'OK' : 'NOK' })
   }
 
   describe('cart', () => {
@@ -119,7 +121,7 @@ describe.skipIf(!TEST_DATABASE_URL)('commerce (integration)', () => {
       const item = await product(1_500_000, 5, 'کیف دستی')
       await addToCart(user.id, item.variantId, 2)
 
-      const result = await createOrder(user.id, { addressId: address.id, note: 'لطفاً کادوپیچ شود' })
+      const result = await createOrder(user.id, { addressId: address.id, paymentMethod: 'fake', note: 'لطفاً کادوپیچ شود' })
       expect(result.redirectUrl).toContain('/payment/fake-gateway')
       expect(await stockOf(item.variantId)).toBe(3)
 
@@ -136,7 +138,7 @@ describe.skipIf(!TEST_DATABASE_URL)('commerce (integration)', () => {
       const { user, address } = await customer()
       const item = await product(1_000_000, 5)
       await addToCart(user.id, item.variantId, 1)
-      const { orderId } = await createOrder(user.id, { addressId: address.id, note: null })
+      const { orderId } = await createOrder(user.id, { addressId: address.id, paymentMethod: 'fake', note: null })
 
       expect(await pay(orderId)).toBe(orderId)
       const order = await getUserOrder(user.id, orderId)
@@ -146,7 +148,7 @@ describe.skipIf(!TEST_DATABASE_URL)('commerce (integration)', () => {
 
       // Returning to the callback again changes nothing.
       const payment = await t.db.query.payments.findFirst({ where: (p, { eq }) => eq(p.orderId, orderId) })
-      await handlePaymentCallback({ Authority: payment!.authority, Status: 'OK' })
+      await handlePaymentCallback('fake', { Authority: payment!.authority, Status: 'OK' })
       const again = await getUserOrder(user.id, orderId)
       expect(again.history.filter(h => h.status === 'paid')).toHaveLength(1)
       expect(await stockOf(item.variantId)).toBe(4)
@@ -156,11 +158,11 @@ describe.skipIf(!TEST_DATABASE_URL)('commerce (integration)', () => {
       const { user, address } = await customer()
       const item = await product(1_000_000, 5)
       await addToCart(user.id, item.variantId, 2)
-      const { orderId } = await createOrder(user.id, { addressId: address.id, note: null })
+      const { orderId } = await createOrder(user.id, { addressId: address.id, paymentMethod: 'fake', note: null })
       const payment = await t.db.query.payments.findFirst({ where: (p, { eq }) => eq(p.orderId, orderId) })
 
       // The customer never paid at the gateway but edits the URL to Status=OK.
-      await handlePaymentCallback({ Authority: payment!.authority, Status: 'OK' })
+      await handlePaymentCallback('fake', { Authority: payment!.authority, Status: 'OK' })
       expect((await getUserOrder(user.id, orderId)).status).toBe('failed')
       expect(await stockOf(item.variantId)).toBe(5)
       // Cart is kept so the customer can try again.
@@ -171,15 +173,15 @@ describe.skipIf(!TEST_DATABASE_URL)('commerce (integration)', () => {
       const { user, address } = await customer()
       const item = await product(1_000_000, 5)
       await addToCart(user.id, item.variantId, 3)
-      const { orderId } = await createOrder(user.id, { addressId: address.id, note: null })
+      const { orderId } = await createOrder(user.id, { addressId: address.id, paymentMethod: 'fake', note: null })
       await pay(orderId, false)
       expect((await getUserOrder(user.id, orderId)).status).toBe('failed')
       expect(await stockOf(item.variantId)).toBe(5)
     })
 
     it('ignores unknown authorities', async () => {
-      expect(await handlePaymentCallback({ Authority: 'does-not-exist', Status: 'OK' })).toBeNull()
-      expect(await handlePaymentCallback({})).toBeNull()
+      expect(await handlePaymentCallback('fake', { Authority: 'does-not-exist', Status: 'OK' })).toBeNull()
+      expect(await handlePaymentCallback('fake', {})).toBeNull()
     })
 
     it('refuses to oversell when stock ran out after adding to cart', async () => {
@@ -187,7 +189,7 @@ describe.skipIf(!TEST_DATABASE_URL)('commerce (integration)', () => {
       const item = await product(1_000_000, 2)
       await addToCart(user.id, item.variantId, 2)
       await t.db.update(productVariants).set({ stock: 1 }).where(eq(productVariants.id, item.variantId))
-      await expectAppError(createOrder(user.id, { addressId: address.id, note: null }), 'OUT_OF_STOCK')
+      await expectAppError(createOrder(user.id, { addressId: address.id, paymentMethod: 'fake', note: null }), 'OUT_OF_STOCK')
       expect(await stockOf(item.variantId)).toBe(1)
       expect(await t.db.select().from(orders)).toHaveLength(0)
     })
@@ -197,7 +199,7 @@ describe.skipIf(!TEST_DATABASE_URL)('commerce (integration)', () => {
       const buyers = [await customer(), await customer()]
       for (const b of buyers) await addToCart(b.user.id, item.variantId, 1)
 
-      const results = await Promise.allSettled(buyers.map(b => createOrder(b.user.id, { addressId: b.address.id, note: null })))
+      const results = await Promise.allSettled(buyers.map(b => createOrder(b.user.id, { addressId: b.address.id, paymentMethod: 'fake', note: null })))
       expect(results.filter(r => r.status === 'fulfilled')).toHaveLength(1)
       const rejected = results.find(r => r.status === 'rejected') as PromiseRejectedResult
       expect((rejected.reason as AppError).code).toBe('OUT_OF_STOCK')
@@ -208,9 +210,9 @@ describe.skipIf(!TEST_DATABASE_URL)('commerce (integration)', () => {
       const a = await customer()
       const b = await customer()
       const item = await product(1_000_000, 5)
-      await expectAppError(createOrder(a.user.id, { addressId: a.address.id, note: null }), 'VALIDATION_ERROR')
+      await expectAppError(createOrder(a.user.id, { addressId: a.address.id, paymentMethod: 'fake', note: null }), 'VALIDATION_ERROR')
       await addToCart(a.user.id, item.variantId, 1)
-      await expectAppError(createOrder(a.user.id, { addressId: b.address.id, note: null }), 'VALIDATION_ERROR')
+      await expectAppError(createOrder(a.user.id, { addressId: b.address.id, paymentMethod: 'fake', note: null }), 'VALIDATION_ERROR')
     })
 
     it("hides other users' orders", async () => {
@@ -218,7 +220,7 @@ describe.skipIf(!TEST_DATABASE_URL)('commerce (integration)', () => {
       const b = await customer()
       const item = await product(1_000_000, 5)
       await addToCart(a.user.id, item.variantId, 1)
-      const { orderId } = await createOrder(a.user.id, { addressId: a.address.id, note: null })
+      const { orderId } = await createOrder(a.user.id, { addressId: a.address.id, paymentMethod: 'fake', note: null })
       await expectAppError(getUserOrder(b.user.id, orderId), 'NOT_FOUND')
       expect((await listUserOrders(b.user.id, 1, 10)).total).toBe(0)
       expect((await listUserOrders(a.user.id, 1, 10)).total).toBe(1)
@@ -230,7 +232,7 @@ describe.skipIf(!TEST_DATABASE_URL)('commerce (integration)', () => {
       const { user, address } = await customer()
       const item = await product(1_000_000, 5)
       await addToCart(user.id, item.variantId, 2)
-      const { orderId } = await createOrder(user.id, { addressId: address.id, note: null })
+      const { orderId } = await createOrder(user.id, { addressId: address.id, paymentMethod: 'fake', note: null })
       const payment = await t.db.query.payments.findFirst({ where: (p, { eq }) => eq(p.orderId, orderId) })
 
       await t.db.update(orders).set({ reservedUntil: new Date(Date.now() - 1000) }).where(eq(orders.id, orderId))
@@ -240,7 +242,7 @@ describe.skipIf(!TEST_DATABASE_URL)('commerce (integration)', () => {
 
       // Payment arrives after expiry (its payment row was failed by expiry, so it is not processed again).
       t.payment.complete(payment!.authority!, true)
-      await handlePaymentCallback({ Authority: payment!.authority, Status: 'OK' })
+      await handlePaymentCallback('fake', { Authority: payment!.authority, Status: 'OK' })
       expect(await stockOf(item.variantId)).toBe(5)
       expect((await getUserOrder(user.id, orderId)).status).toBe('failed')
     })
@@ -251,7 +253,7 @@ describe.skipIf(!TEST_DATABASE_URL)('commerce (integration)', () => {
       const { user, address } = await customer()
       const item = await product(1_000_000, 5)
       await addToCart(user.id, item.variantId, quantity)
-      const { orderId } = await createOrder(user.id, { addressId: address.id, note: null })
+      const { orderId } = await createOrder(user.id, { addressId: address.id, paymentMethod: 'fake', note: null })
       await pay(orderId)
       return { orderId, item, admin: user.id }
     }
@@ -288,6 +290,107 @@ describe.skipIf(!TEST_DATABASE_URL)('commerce (integration)', () => {
       const order = await getAdminOrder(orderId)
       expect(order.items[0]).toMatchObject({ productId: null, quantity: 1, unitPrice: 1_000_000 })
       expect(order.items[0]!.productName).toMatch(/^Item /)
+    })
+  })
+
+  describe('payment methods', () => {
+    const CARD = { cardNumber: '6037997512345670', holderName: 'رایماه', bankName: 'ملی', sheba: 'IR820540102680020817909002', instructions: '', reserveHours: 24 }
+    const enableCard = () => savePaymentSettings({ enabled: { fake: true, card_to_card: true }, cardToCard: CARD })
+    const receipt = { referenceNumber: '123456789012', cardLast4: '4321', paidAt: '۱۴۰۵/۰۷/۱۲ ساعت ۱۴:۳۰', note: null }
+
+    async function cardOrder() {
+      await enableCard()
+      const { user, address } = await customer()
+      const item = await product(1_000_000, 5)
+      await addToCart(user.id, item.variantId, 2)
+      const result = await createOrder(user.id, { addressId: address.id, paymentMethod: 'card_to_card', note: null })
+      return { user, item, ...result }
+    }
+
+    it('offers only methods that are switched on and set up', async () => {
+      // Defaults: the development gateway is on; card-to-card has no card yet; SnappPay has no credentials.
+      expect((await checkoutMethods(1_000_000)).map(m => m.method)).toEqual(['fake'])
+      const admin = await getAdminPaymentSettings()
+      expect(admin.methods.find(m => m.method === 'snapppay')).toMatchObject({ configured: false, enabled: false })
+      expect(admin.methods.find(m => m.method === 'snapppay')!.setupHint).toContain('NUXT_SNAPPPAY_')
+
+      const missingCard = await expectAppError(savePaymentSettings({ enabled: { card_to_card: true }, cardToCard: { ...CARD, cardNumber: '' } }), 'VALIDATION_ERROR')
+      expect(missingCard.fields).toHaveProperty(['enabled.card_to_card'])
+      await expectAppError(savePaymentSettings({ enabled: { snapppay: true }, cardToCard: CARD }), 'VALIDATION_ERROR')
+
+      await enableCard()
+      expect((await checkoutMethods(1_000_000)).map(m => m.method)).toEqual(['card_to_card', 'fake'])
+
+      // Switched off: no longer accepted at checkout, even if the client sends it.
+      await savePaymentSettings({ enabled: { card_to_card: true }, cardToCard: CARD })
+      const { user, address } = await customer()
+      await addToCart(user.id, (await product(1_000_000, 5)).variantId, 1)
+      await expectAppError(createOrder(user.id, { addressId: address.id, paymentMethod: 'fake', note: null }), 'VALIDATION_ERROR')
+    })
+
+    it('card-to-card: shows the card, takes transfer details, and holds stock while under review', async () => {
+      const { user, item, orderId, redirectUrl } = await cardOrder()
+      expect(redirectUrl).toBe(`/account/orders/${orderId}`)
+      expect(await stockOf(item.variantId)).toBe(3)
+
+      const pending = await getUserOrder(user.id, orderId)
+      expect(pending).toMatchObject({ status: 'pending', paymentMethod: 'card_to_card', cardToCard: { cardNumber: CARD.cardNumber, holderName: CARD.holderName } })
+      // Reserved for the card-to-card window (24h), not the 30-minute gateway window.
+      expect(new Date(pending.reservedUntil!).getTime() - Date.now()).toBeGreaterThan(23 * 3_600_000)
+
+      const submitted = await submitCardReceipt(user.id, orderId, receipt)
+      expect(submitted.awaitingReview).toBe(true)
+      expect(submitted.payments[0]).toMatchObject({ status: 'review', receipt: { referenceNumber: '123456789012', cardLast4: '4321' } })
+      await expectAppError(submitCardReceipt(user.id, orderId, receipt), 'CONFLICT')
+      await expectAppError(retryPayment(user.id, orderId), 'CONFLICT')
+
+      // An order under review never expires, even past its deadline.
+      await t.db.update(orders).set({ reservedUntil: new Date(Date.now() - 1000) }).where(eq(orders.id, orderId))
+      expect(await expireStaleOrders()).toBe(0)
+      expect((await listAdminOrders({ awaitingReview: true, page: 1, perPage: 10 })).data.map(o => o.id)).toEqual([orderId])
+
+      // Other customers cannot submit for this order.
+      const other = await customer()
+      await expectAppError(submitCardReceipt(other.user.id, orderId, receipt), 'NOT_FOUND')
+    })
+
+    it('card-to-card: rejection lets the customer resend; approval marks the order paid', async () => {
+      const { user, item, orderId } = await cardOrder()
+      await submitCardReceipt(user.id, orderId, receipt)
+      const reviewId = (await getAdminOrder(orderId)).payments[0]!.id
+
+      const rejected = await reviewCardPayment(user.id, orderId, { paymentId: reviewId, approve: false, note: 'مبلغی با این شماره پیگیری پیدا نشد.' })
+      expect(rejected.status).toBe('pending')
+      expect(rejected.payments[0]).toMatchObject({ status: 'failed', reviewNote: 'مبلغی با این شماره پیگیری پیدا نشد.' })
+      expect(rejected.reservedUntil).not.toBeNull()
+      await expectAppError(reviewCardPayment(user.id, orderId, { paymentId: reviewId, approve: true, note: null }), 'CONFLICT')
+
+      await submitCardReceipt(user.id, orderId, { ...receipt, referenceNumber: '999988887777' })
+      const second = (await getAdminOrder(orderId)).payments.find(p => p.status === 'review')!
+      const approved = await reviewCardPayment(user.id, orderId, { paymentId: second.id, approve: true, note: null })
+      expect(approved).toMatchObject({ status: 'paid', paymentStatus: 'paid', awaitingReview: false })
+      expect(approved.payments.find(p => p.status === 'paid')).toMatchObject({ refId: '999988887777', cardPan: '****4321' })
+      expect(approved.history.map(h => h.status)).toContain('paid')
+      expect(await stockOf(item.variantId)).toBe(3)
+      expect((await getCart(user.id)).lines).toHaveLength(0)
+    })
+
+    it('pay again can switch method within the original window', async () => {
+      await enableCard()
+      const { user, address } = await customer()
+      await addToCart(user.id, (await product(1_000_000, 5)).variantId, 1)
+      const { orderId } = await createOrder(user.id, { addressId: address.id, paymentMethod: 'fake', note: null })
+      const result = await retryPayment(user.id, orderId, 'card_to_card')
+      expect(result.redirectUrl).toBe(`/account/orders/${orderId}`)
+      const order = await getUserOrder(user.id, orderId)
+      expect(order.paymentMethod).toBe('card_to_card')
+      expect(new Date(order.reservedUntil!).getTime() - Date.now()).toBeGreaterThan(23 * 3_600_000)
+      // The earlier gateway attempt is superseded and can no longer complete the order.
+      expect(order.payments.filter(p => p.provider === 'fake').every(p => p.status === 'failed')).toBe(true)
+    })
+
+    it('ignores callbacks for unknown gateways', async () => {
+      expect(await handlePaymentCallback('nope', { Authority: 'x', Status: 'OK' })).toBeNull()
     })
   })
 

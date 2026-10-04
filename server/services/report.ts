@@ -1,9 +1,10 @@
 import { and, asc, count, desc, eq, gte, inArray, lt, lte, sql } from 'drizzle-orm'
 import type { DailyPoint, DashboardData, SalesReport } from '#shared/types/admin'
+import type { OrderSummary } from '#shared/types/commerce'
 import { addDaysIso, daysBetweenIso, tehranToday } from '#shared/utils/jalali'
 import type { OrderStatus } from '#shared/utils/order-status'
 import type { Permission } from '#shared/utils/permissions'
-import { orderItems, orders, products, productVariants, users } from '../db/schema'
+import { orderItems, orders, payments, products, productVariants, users } from '../db/schema'
 import { useAppContext } from '../utils/context'
 import { variantLabels } from './cart'
 import { newContactCount } from './contact'
@@ -115,6 +116,10 @@ export async function dashboard(permissions: Permission[]): Promise<DashboardDat
     ? await db.select({ orderId: orderItems.orderId, n: sql<number>`sum(${orderItems.quantity})::int`, img: sql<string | null>`max(${orderItems.imageUrl})` })
         .from(orderItems).where(inArray(orderItems.orderId, recentOrders.map(o => o.id))).groupBy(orderItems.orderId)
     : []
+  const inReview = new Set(recentOrders?.length
+    ? (await db.select({ orderId: payments.orderId }).from(payments)
+        .where(and(inArray(payments.orderId, recentOrders.map(o => o.id)), eq(payments.status, 'review')))).map(p => p.orderId)
+    : [])
 
   const todayPoint = report?.daily.at(-1)
   return {
@@ -124,6 +129,7 @@ export async function dashboard(permissions: Permission[]): Promise<DashboardDat
     statusCounts: statusCounts?.map(s => ({ status: s.status, count: s.n })).sort((a, b) => b.count - a.count) ?? null,
     recentOrders: recentOrders?.map(o => ({
       id: o.id, number: o.number, status: o.status, paymentStatus: o.paymentStatus, total: o.total,
+      paymentMethod: o.paymentMethod as OrderSummary['paymentMethod'], awaitingReview: inReview.has(o.id),
       itemCount: itemCounts.find(i => i.orderId === o.id)?.n ?? 0,
       createdAt: o.createdAt.toISOString(),
       firstImageUrl: itemCounts.find(i => i.orderId === o.id)?.img ?? null,

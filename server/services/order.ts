@@ -1,20 +1,36 @@
 import { and, asc, count, desc, eq, ilike, inArray, isNull, lt, or, sql } from 'drizzle-orm'
+import type { CardReceiptInput } from '#shared/schemas/commerce'
 import type { AdminOrderDetail, AdminOrderRow, CheckoutResult, OrderDetail, OrderSummary } from '#shared/types/commerce'
 import { canTransition, manualTransitions, ORDER_STATUS_LABELS, type OrderStatus } from '#shared/utils/order-status'
+import { PAYMENT_METHODS, type PaymentMethod } from '#shared/utils/payment-methods'
 import { toEnglishDigits } from '#shared/utils/phone'
-import { addresses, orderItems, orders, orderStatusHistory, payments, products, productVariants, users } from '../db/schema'
+import { addresses, categories, orderItems, orders, orderStatusHistory, payments, products, productVariants, users } from '../db/schema'
+import type { PaymentLineItem } from '../providers/payment'
 import { AppError } from '../utils/api'
 import { useAppContext } from '../utils/context'
 import { getStoreConfig } from '../utils/store-config'
 import { cartLinesForCheckout, removePurchased, shippingFor, variantLabels } from './cart'
+import { assertMethodEnabled, cardToCardInfo, getPaymentSettings } from './payment-settings'
 import { primaryImages, refreshProductAggregates } from './product'
 
 type Db = ReturnType<typeof useAppContext>['db']
 type Tx = Parameters<Parameters<Db['transaction']>[0]>[0]
 type OrderRow = typeof orders.$inferSelect
 
-/** How long an unpaid order keeps its stock reserved. */
+/** How long an unpaid order keeps its stock reserved while the customer pays online. */
 export const RESERVATION_MINUTES = 30
+
+/** Payment attempts in these states are being settled; the order must not expire under them. */
+const IN_PROGRESS_PAYMENTS = ['verifying', 'review'] as const
+
+const asMethod = (value: string | null): PaymentMethod | null =>
+  (PAYMENT_METHODS as readonly string[]).includes(value ?? '') ? value as PaymentMethod : null
+
+/** How long an order paid by `method` keeps its stock, counted from when it was placed. */
+async function reservationMs(method: PaymentMethod) {
+  if (method !== 'card_to_card') return RESERVATION_MINUTES * 60_000
+  return (await getPaymentSettings()).cardToCard.reserveHours * 3_600_000
+}
 
 // ---------------------------------------------------------------------------
 // Stock & status helpers (always called inside a transaction holding the order row lock)
@@ -68,8 +84,10 @@ async function notify(phone: string, text: string) {
  * Creates a pending order from the user's cart and reserves stock, all in one transaction.
  * Prices, availability and totals are computed here — never taken from the client.
  */
-export async function createOrder(userId: string, input: { addressId: string, note: string | null }) {
+export async function createOrder(userId: string, input: { addressId: string, note: string | null, paymentMethod: PaymentMethod }) {
   const { db } = useAppContext()
+  await assertMethodEnabled(input.paymentMethod)
+  const reserveFor = await reservationMs(input.paymentMethod)
   const lines = await cartLinesForCheckout(userId)
   if (!lines.length) throw new AppError('VALIDATION_ERROR', 'سبد خرید شما خالی است.')
 
@@ -141,7 +159,8 @@ export async function createOrder(userId: string, input: { addressId: string, no
         addressLine: address.addressLine,
       },
       note: input.note,
-      reservedUntil: new Date(Date.now() + RESERVATION_MINUTES * 60_000),
+      paymentMethod: input.paymentMethod,
+      reservedUntil: new Date(Date.now() + reserveFor),
     }).returning()
     await tx.insert(orderItems).values(items.map(i => ({ ...i, orderId: order!.id })))
     await tx.insert(orderStatusHistory).values({ orderId: order!.id, toStatus: 'pending', changedBy: userId })
@@ -152,27 +171,62 @@ export async function createOrder(userId: string, input: { addressId: string, no
   return startPayment(orderId)
 }
 
-/** Registers a payment with the gateway. On gateway failure the order fails and stock is released. */
+/** Line items in the shape gateways want (SnappPay and DigiPay send the basket along). */
+async function paymentLines(orderId: string): Promise<PaymentLineItem[]> {
+  const rows = await useAppContext().db.select({
+    id: orderItems.id, name: orderItems.productName, sku: orderItems.sku, productId: orderItems.productId,
+    quantity: orderItems.quantity, unitPrice: orderItems.unitPrice, lineTotal: orderItems.lineTotal,
+    categoryId: categories.id, categoryName: categories.name,
+  }).from(orderItems)
+    .leftJoin(products, eq(orderItems.productId, products.id))
+    .leftJoin(categories, eq(products.categoryId, categories.id))
+    .where(eq(orderItems.orderId, orderId)).orderBy(asc(orderItems.id))
+  return rows.map(r => ({
+    id: r.id, name: r.name, code: r.sku ?? r.productId ?? String(r.id), quantity: r.quantity, unitPrice: r.unitPrice, lineTotal: r.lineTotal,
+    categoryId: r.categoryId === null ? null : String(r.categoryId), categoryName: r.categoryName,
+  }))
+}
+
+/**
+ * Starts paying for a pending order with its chosen method. Online gateways return their page;
+ * card-to-card opens a payment awaiting the customer's transfer details and returns the order page.
+ * On gateway failure the order fails and stock is released.
+ */
 export async function startPayment(orderId: string): Promise<CheckoutResult> {
-  const { db, payment: gateway, appUrl } = useAppContext()
+  const { db, gateways, appUrl } = useAppContext()
   const order = await db.query.orders.findFirst({ where: eq(orders.id, orderId) })
   if (!order) throw new AppError('NOT_FOUND')
   if (order.status !== 'pending') throw new AppError('CONFLICT', 'این سفارش در انتظار پرداخت نیست.')
+  const method = asMethod(order.paymentMethod) ?? 'zarinpal'
 
+  if (method === 'card_to_card') {
+    const open = await db.query.payments.findFirst({
+      where: and(eq(payments.orderId, orderId), eq(payments.provider, 'card_to_card'), inArray(payments.status, ['pending', 'review'])),
+    })
+    if (!open) await db.insert(payments).values({ orderId, provider: 'card_to_card', amount: order.total })
+    return { orderId, number: order.number, redirectUrl: `/account/orders/${orderId}` }
+  }
+
+  const gateway = gateways.get(method)
+  if (!gateway) throw new AppError('PAYMENT_FAILED', 'این روش پرداخت در حال حاضر در دسترس نیست. روش دیگری انتخاب کنید.')
   const [payment] = await db.insert(payments).values({ orderId, provider: gateway.name, amount: order.total }).returning()
   const config = await getStoreConfig()
   try {
-    const { authority, redirectUrl } = await gateway.createPayment({
+    const { authority, redirectUrl, meta } = await gateway.createPayment({
+      paymentId: payment!.id,
       amount: order.total,
       description: `سفارش ${order.number} — ${config.name}`,
-      callbackUrl: new URL('/api/v1/payments/callback', appUrl).href,
+      storeName: config.name,
+      callbackUrl: new URL(`/api/v1/payments/callback/${gateway.name}`, appUrl).href,
       mobile: order.customerPhone,
       orderNumber: order.number,
+      shipping: order.shipping,
+      items: await paymentLines(orderId),
     })
-    await db.update(payments).set({ authority }).where(eq(payments.id, payment!.id))
+    await db.update(payments).set({ authority, meta: meta ?? null }).where(eq(payments.id, payment!.id))
     return { orderId, number: order.number, redirectUrl }
   } catch (error) {
-    console.error('[payment] gateway request failed', error)
+    console.error(`[payment:${gateway.name}] gateway request failed`, error)
     await db.transaction(async (tx) => {
       await tx.update(payments).set({ status: 'failed', failureReason: 'gateway request failed' }).where(eq(payments.id, payment!.id))
       const locked = await lockOrder(tx, orderId)
@@ -182,18 +236,54 @@ export async function startPayment(orderId: string): Promise<CheckoutResult> {
   }
 }
 
+/**
+ * Records a confirmed payment. Pending orders become paid and leave the cart; an order that
+ * expired or was cancelled meanwhile is flagged for a refund instead (its stock is gone).
+ * Returns true when the order became paid.
+ */
+async function settlePaidOrder(tx: Tx, orderId: string, refId: string, by: string | null) {
+  const locked = await lockOrder(tx, orderId)
+  if (locked.status === 'pending') {
+    await transition(tx, locked, 'paid', {
+      note: `کد پیگیری پرداخت: ${refId}`,
+      by,
+      patch: { paymentStatus: 'paid', paidAt: new Date(), reservedUntil: null },
+    })
+    if (locked.userId) {
+      const variantIds = (await tx.select({ id: orderItems.variantId }).from(orderItems).where(eq(orderItems.orderId, locked.id)))
+        .map(i => i.id).filter((id): id is string => !!id)
+      await removePurchased(tx, locked.userId, variantIds)
+    }
+    return { order: locked, paid: true }
+  }
+  await tx.update(orders).set({ paymentStatus: 'refund_required' }).where(eq(orders.id, locked.id))
+  await tx.insert(orderStatusHistory).values({
+    orderId: locked.id, fromStatus: locked.status, toStatus: locked.status, changedBy: by,
+    note: `پرداخت (کد پیگیری ${refId}) پس از انقضا یا لغو سفارش تأیید شد؛ نیاز به بازگشت وجه یا تأیید دستی.`,
+  })
+  return { order: locked, paid: false }
+}
+
+async function notifyPaid(order: OrderRow) {
+  const config = await getStoreConfig()
+  await notify(order.customerPhone, `${config.name}: سفارش ${order.number} با موفقیت پرداخت شد. سپاس از خرید شما.`)
+}
+
 // ---------------------------------------------------------------------------
 // Payment callback
 // ---------------------------------------------------------------------------
 
 /**
- * Handles the customer returning from the gateway. Success is decided only by server-side
- * verification. Idempotent: repeated or concurrent callbacks for the same payment are harmless.
- * Returns the order id to show, or null if the payment is unknown.
+ * Handles the customer returning from gateway `provider` (query string or posted form).
+ * Success is decided only by server-side verification. Idempotent: repeated or concurrent
+ * callbacks for the same payment are harmless. Returns the order id to show, or null if the
+ * payment is unknown.
  */
-export async function handlePaymentCallback(query: Record<string, unknown>): Promise<string | null> {
-  const { db, payment: gateway } = useAppContext()
-  const { authority, cancelled } = gateway.parseCallback(query)
+export async function handlePaymentCallback(provider: string, params: Record<string, unknown>): Promise<string | null> {
+  const { db, gateways } = useAppContext()
+  const gateway = gateways.get(provider)
+  if (!gateway) return null
+  const { authority, cancelled } = gateway.parseCallback(params)
   if (!authority) return null
 
   const payment = await db.query.payments.findFirst({ where: eq(payments.authority, authority) })
@@ -204,18 +294,20 @@ export async function handlePaymentCallback(query: Record<string, unknown>): Pro
   const claimed = await db.update(payments).set({ status: 'verifying' })
     .where(and(eq(payments.id, payment.id), eq(payments.status, 'pending'))).returning({ id: payments.id })
   if (!claimed.length) return payment.orderId
+  const meta = payment.meta ?? {}
 
   if (cancelled) {
+    await gateway.abandonPayment?.({ authority, meta }).catch(error => console.error(`[payment:${provider}] abandon failed`, error))
     await failPayment(payment.id, payment.orderId, 'پرداخت توسط کاربر لغو شد یا ناموفق بود.')
     return payment.orderId
   }
 
   let result
   try {
-    result = await gateway.verifyPayment({ authority, amount: payment.amount })
+    result = await gateway.verifyPayment({ authority, amount: payment.amount, meta, callback: params })
   } catch (error) {
     // Unknown outcome (network): put it back so a retry of the callback can verify again.
-    console.error('[payment] verify request failed', error)
+    console.error(`[payment:${provider}] verify request failed`, error)
     await db.update(payments).set({ status: 'pending' }).where(eq(payments.id, payment.id))
     return payment.orderId
   }
@@ -225,36 +317,23 @@ export async function handlePaymentCallback(query: Record<string, unknown>): Pro
     return payment.orderId
   }
 
-  const order = await db.transaction(async (tx) => {
-    await tx.update(payments).set({ status: 'paid', refId: result.refId, cardPan: result.cardPan, raw: result.raw, verifiedAt: new Date() })
-      .where(eq(payments.id, payment.id))
-    const locked = await lockOrder(tx, payment.orderId)
-    if (locked.status === 'pending') {
-      await transition(tx, locked, 'paid', {
-        note: `کد پیگیری پرداخت: ${result.refId}`,
-        patch: { paymentStatus: 'paid', paidAt: new Date(), reservedUntil: null },
-      })
-      if (locked.userId) {
-        const variantIds = (await tx.select({ id: orderItems.variantId }).from(orderItems).where(eq(orderItems.orderId, locked.id)))
-          .map(i => i.id).filter((id): id is string => !!id)
-        await removePurchased(tx, locked.userId, variantIds)
-      }
-    } else {
-      // Paid after the order expired or was cancelled: money taken but stock no longer reserved.
-      await tx.update(orders).set({ paymentStatus: 'refund_required' }).where(eq(orders.id, locked.id))
-      await tx.insert(orderStatusHistory).values({
-        orderId: locked.id, fromStatus: locked.status, toStatus: locked.status,
-        note: `پرداخت (کد پیگیری ${result.refId}) پس از انقضای سفارش انجام شد؛ نیاز به بازگشت وجه یا تأیید دستی.`,
-      })
-    }
-    return locked
+  const { order, paid } = await db.transaction(async (tx) => {
+    await tx.update(payments).set({
+      status: 'paid', refId: result.refId, cardPan: result.cardPan, raw: result.raw, verifiedAt: new Date(),
+      meta: { ...meta, ...result.meta },
+    }).where(eq(payments.id, payment.id))
+    return settlePaidOrder(tx, payment.orderId, result.refId, null)
   })
-
-  if (order.status === 'pending') {
-    const config = await getStoreConfig()
-    await notify(order.customerPhone, `${config.name}: سفارش ${order.number} با موفقیت پرداخت شد. سپاس از خرید شما.`)
-  }
+  if (paid) await notifyPaid(order)
   return payment.orderId
+}
+
+/** The callback address used before each gateway had its own; still served for payments started then. */
+export async function handleLegacyPaymentCallback(query: Record<string, unknown>) {
+  const authority = typeof query.Authority === 'string' ? query.Authority : null
+  if (!authority) return null
+  const payment = await useAppContext().db.query.payments.findFirst({ where: eq(payments.authority, authority) })
+  return payment ? handlePaymentCallback(payment.provider, query) : null
 }
 
 async function failPayment(paymentId: string, orderId: string, note: string, reason?: string, raw?: unknown) {
@@ -263,6 +342,90 @@ async function failPayment(paymentId: string, orderId: string, note: string, rea
     const order = await lockOrder(tx, orderId)
     if (order.status === 'pending') await transition(tx, order, 'failed', { note })
   })
+}
+
+// ---------------------------------------------------------------------------
+// Card-to-card
+// ---------------------------------------------------------------------------
+
+/**
+ * The customer reports a card-to-card transfer. The payment waits for an admin, and the order
+ * stops expiring meanwhile so its stock stays reserved.
+ */
+export async function submitCardReceipt(userId: string, orderId: string, input: CardReceiptInput) {
+  const { db } = useAppContext()
+  await db.transaction(async (tx) => {
+    const [order] = await tx.select().from(orders).where(and(eq(orders.id, orderId), eq(orders.userId, userId))).for('update')
+    if (!order) throw new AppError('NOT_FOUND', 'سفارش پیدا نشد.')
+    if (order.status !== 'pending' || order.paymentMethod !== 'card_to_card') {
+      throw new AppError('CONFLICT', 'این سفارش در انتظار پرداخت کارت به کارت نیست.')
+    }
+    const open = await tx.select().from(payments)
+      .where(and(eq(payments.orderId, orderId), eq(payments.provider, 'card_to_card'), inArray(payments.status, ['pending', 'review'])))
+    if (open.some(p => p.status === 'review')) {
+      throw new AppError('CONFLICT', 'اطلاعات واریز این سفارش قبلاً ثبت شده و در حال بررسی است.')
+    }
+    const receipt = { ...input, submittedAt: new Date().toISOString() }
+    if (open[0]) {
+      await tx.update(payments).set({ status: 'review', receipt }).where(eq(payments.id, open[0].id))
+    } else {
+      await tx.insert(payments).values({ orderId, provider: 'card_to_card', amount: order.total, status: 'review', receipt })
+    }
+    await tx.update(orders).set({ reservedUntil: null }).where(eq(orders.id, orderId))
+    await tx.insert(orderStatusHistory).values({
+      orderId, fromStatus: 'pending', toStatus: 'pending', changedBy: userId,
+      note: `اطلاعات واریز کارت به کارت ثبت شد (پیگیری ${input.referenceNumber}) و در انتظار تأیید است.`,
+    })
+  })
+  return getUserOrder(userId, orderId)
+}
+
+/**
+ * An admin confirms or rejects a card-to-card transfer after checking the bank account.
+ * Rejected: the customer sees the reason and may submit corrected details before the order expires.
+ */
+export async function reviewCardPayment(adminId: string, orderId: string, input: { paymentId: string, approve: boolean, note: string | null }) {
+  const { db } = useAppContext()
+  const settings = await getPaymentSettings()
+  const outcome = await db.transaction(async (tx) => {
+    await lockOrder(tx, orderId)
+    const [payment] = await tx.select().from(payments).where(and(eq(payments.id, input.paymentId), eq(payments.orderId, orderId))).for('update')
+    if (!payment || payment.provider !== 'card_to_card') throw new AppError('NOT_FOUND', 'پرداخت پیدا نشد.')
+    if (payment.status !== 'review') throw new AppError('CONFLICT', 'این پرداخت در انتظار بررسی نیست.')
+    const reviewed = { reviewedBy: adminId, reviewedAt: new Date(), reviewNote: input.note }
+
+    if (input.approve) {
+      const refId = payment.receipt?.referenceNumber ?? '—'
+      await tx.update(payments).set({
+        ...reviewed, status: 'paid', refId, cardPan: payment.receipt ? `****${payment.receipt.cardLast4}` : null, verifiedAt: new Date(),
+      }).where(eq(payments.id, payment.id))
+      return { approved: true as const, ...(await settlePaidOrder(tx, orderId, refId, adminId)) }
+    }
+
+    await tx.update(payments).set({ ...reviewed, status: 'failed', failureReason: 'rejected by admin' }).where(eq(payments.id, payment.id))
+    const order = await lockOrder(tx, orderId)
+    if (order.status === 'pending') {
+      // Give the customer a fresh window to send correct details.
+      await tx.update(orders).set({ reservedUntil: new Date(Date.now() + settings.cardToCard.reserveHours * 3_600_000) }).where(eq(orders.id, orderId))
+    }
+    await tx.insert(orderStatusHistory).values({
+      orderId, fromStatus: order.status, toStatus: order.status, changedBy: adminId, note: `پرداخت کارت به کارت تأیید نشد: ${input.note}`,
+    })
+    return { approved: false as const, order, paid: false }
+  })
+
+  if (outcome.approved && outcome.paid) {
+    await notifyPaid(outcome.order)
+  } else if (!outcome.approved) {
+    const config = await getStoreConfig()
+    await notify(outcome.order.customerPhone, `${config.name}: پرداخت کارت به کارت سفارش ${outcome.order.number} تأیید نشد. لطفاً جزئیات را در صفحه سفارش ببینید.`)
+  }
+  return getAdminOrder(orderId)
+}
+
+export async function pendingCardReviewCount() {
+  const [row] = await useAppContext().db.select({ n: count() }).from(payments).where(eq(payments.status, 'review'))
+  return row?.n ?? 0
 }
 
 /** Fails unpaid orders whose reservation expired, returning their stock. Run periodically. */
@@ -275,8 +438,8 @@ export async function expireStaleOrders() {
     await db.transaction(async (tx) => {
       const order = await lockOrder(tx, id)
       if (order.status !== 'pending') return
-      // Leave orders whose payment is being verified right now; the callback will settle them.
-      const [busy] = await tx.select({ n: count() }).from(payments).where(and(eq(payments.orderId, id), eq(payments.status, 'verifying')))
+      // Leave orders whose payment is being verified or reviewed right now; that settles them.
+      const [busy] = await tx.select({ n: count() }).from(payments).where(and(eq(payments.orderId, id), inArray(payments.status, IN_PROGRESS_PAYMENTS)))
       if ((busy?.n ?? 0) > 0) return
       await tx.update(payments).set({ status: 'failed', failureReason: 'expired' }).where(and(eq(payments.orderId, id), eq(payments.status, 'pending')))
       await transition(tx, order, 'failed', { note: 'مهلت پرداخت به پایان رسید.' })
@@ -310,9 +473,31 @@ export async function changeOrderStatus(orderId: string, to: OrderStatus, opts: 
 
   const config = await getStoreConfig()
   if (to === 'shipped') {
+    await reportShipment(order)
     await notify(order.customerPhone, `${config.name}: سفارش ${order.number} ارسال شد. کد رهگیری: ${order.trackingCode}`)
   } else if (to === 'cancelled') {
     await notify(order.customerPhone, `${config.name}: سفارش ${order.number} لغو شد.`)
+  }
+}
+
+/**
+ * Credit/BNPL gateways (DigiPay) start collecting instalments once told the goods shipped.
+ * A failure is recorded on the order for the admin; it never blocks shipping.
+ */
+async function reportShipment(order: OrderRow) {
+  const { db, gateways } = useAppContext()
+  const payment = await db.query.payments.findFirst({ where: and(eq(payments.orderId, order.id), eq(payments.status, 'paid')) })
+  const gateway = payment && gateways.get(payment.provider)
+  if (!payment?.authority || !gateway?.reportShipment) return
+  const codes = (await paymentLines(order.id)).map(l => l.code)
+  try {
+    await gateway.reportShipment({ authority: payment.authority, refId: payment.refId, meta: payment.meta ?? {}, orderNumber: order.number, productCodes: codes })
+  } catch (error) {
+    console.error(`[payment:${gateway.name}] shipment report failed`, error)
+    await db.insert(orderStatusHistory).values({
+      orderId: order.id, fromStatus: 'shipped', toStatus: 'shipped',
+      note: `اعلام ارسال به ${gateway.name} ناموفق بود؛ آن را در پنل ${gateway.name} ثبت کنید.`,
+    })
   }
 }
 
@@ -322,13 +507,21 @@ export async function changeOrderStatus(orderId: string, to: OrderStatus, opts: 
 
 async function summaries(rows: OrderRow[]): Promise<OrderSummary[]> {
   if (!rows.length) return []
-  const items = await useAppContext().db.select({ orderId: orderItems.orderId, quantity: orderItems.quantity, imageUrl: orderItems.imageUrl, id: orderItems.id })
-    .from(orderItems).where(inArray(orderItems.orderId, rows.map(r => r.id))).orderBy(asc(orderItems.id))
+  const { db } = useAppContext()
+  const ids = rows.map(r => r.id)
+  const [items, inReview] = await Promise.all([
+    db.select({ orderId: orderItems.orderId, quantity: orderItems.quantity, imageUrl: orderItems.imageUrl, id: orderItems.id })
+      .from(orderItems).where(inArray(orderItems.orderId, ids)).orderBy(asc(orderItems.id)),
+    db.select({ orderId: payments.orderId }).from(payments).where(and(inArray(payments.orderId, ids), eq(payments.status, 'review'))),
+  ])
+  const reviewing = new Set(inReview.map(p => p.orderId))
   return rows.map(o => ({
     id: o.id,
     number: o.number,
     status: o.status,
     paymentStatus: o.paymentStatus,
+    paymentMethod: asMethod(o.paymentMethod),
+    awaitingReview: reviewing.has(o.id),
     total: o.total,
     itemCount: items.filter(i => i.orderId === o.id).reduce((s, i) => s + i.quantity, 0),
     createdAt: o.createdAt.toISOString(),
@@ -352,6 +545,7 @@ async function detail(order: OrderRow): Promise<OrderDetail> {
     note: order.note,
     trackingCode: order.trackingCode,
     reservedUntil: order.status === 'pending' ? order.reservedUntil?.toISOString() ?? null : null,
+    cardToCard: order.status === 'pending' && order.paymentMethod === 'card_to_card' ? await cardToCardInfo() : null,
     items: items.map(i => ({
       id: i.id, productId: i.productId, productName: i.productName, productSlug: i.productSlug, variantLabel: i.variantLabel,
       sku: i.sku, imageUrl: i.imageUrl, unitPrice: i.unitPrice, originalUnitPrice: i.originalUnitPrice, quantity: i.quantity, lineTotal: i.lineTotal,
@@ -359,6 +553,7 @@ async function detail(order: OrderRow): Promise<OrderDetail> {
     history: history.map(h => ({ status: h.toStatus, note: h.note, createdAt: h.createdAt.toISOString() })),
     payments: paymentRows.map(p => ({
       id: p.id, provider: p.provider, amount: p.amount, status: p.status, refId: p.refId, cardPan: p.cardPan,
+      receipt: p.receipt ?? null, reviewNote: p.reviewNote,
       createdAt: p.createdAt.toISOString(), verifiedAt: p.verifiedAt?.toISOString() ?? null,
     })),
   }
@@ -381,11 +576,14 @@ export async function getUserOrder(userId: string, orderId: string): Promise<Ord
   return detail(order)
 }
 
-export async function listAdminOrders(query: { q?: string, status?: OrderStatus, page: number, perPage: number }) {
+export async function listAdminOrders(query: { q?: string, status?: OrderStatus, awaitingReview?: boolean, page: number, perPage: number }) {
   const { db } = useAppContext()
   const q = query.q ? toEnglishDigits(query.q).trim() : ''
   const where = and(
     query.status ? eq(orders.status, query.status) : undefined,
+    query.awaitingReview
+      ? inArray(orders.id, db.select({ id: payments.orderId }).from(payments).where(eq(payments.status, 'review')))
+      : undefined,
     q ? or(
       /^\d+$/.test(q) && q.length <= 9 ? eq(orders.number, Number(q)) : undefined,
       ilike(orders.customerPhone, `%${q}%`),
@@ -413,12 +611,26 @@ export async function getAdminOrder(orderId: string): Promise<AdminOrderDetail> 
   }
 }
 
-/** Pending orders with no payment attempt in progress — used by the "pay again" button. */
-export async function retryPayment(userId: string, orderId: string) {
+/**
+ * "Pay again" for a pending order, optionally with another method. Switching never extends the
+ * reservation past what the new method allows from when the order was placed.
+ */
+export async function retryPayment(userId: string, orderId: string, paymentMethod?: PaymentMethod) {
   const { db } = useAppContext()
   const order = await db.query.orders.findFirst({ where: and(eq(orders.id, orderId), eq(orders.userId, userId)) })
   if (!order) throw new AppError('NOT_FOUND', 'سفارش پیدا نشد.')
   if (order.status !== 'pending') throw new AppError('CONFLICT', 'این سفارش در انتظار پرداخت نیست.')
+  const busy = await db.query.payments.findFirst({ where: and(eq(payments.orderId, orderId), inArray(payments.status, IN_PROGRESS_PAYMENTS)) })
+  if (busy) throw new AppError('CONFLICT', busy.status === 'review' ? 'اطلاعات واریز این سفارش در حال بررسی است.' : 'پرداخت این سفارش در حال بررسی است.')
+
+  const method = paymentMethod ?? asMethod(order.paymentMethod) ?? 'zarinpal'
+  await assertMethodEnabled(method)
+  if (method !== order.paymentMethod) {
+    const until = new Date(order.createdAt.getTime() + await reservationMs(method))
+    const reservedUntil = order.reservedUntil && order.reservedUntil > until ? order.reservedUntil : until
+    if (reservedUntil <= new Date()) throw new AppError('CONFLICT', 'مهلت پرداخت این سفارش با این روش گذشته است. لطفاً دوباره سفارش دهید.')
+    await db.update(orders).set({ paymentMethod: method, reservedUntil }).where(eq(orders.id, orderId))
+  }
   await db.update(payments).set({ status: 'failed', failureReason: 'superseded' })
     .where(and(eq(payments.orderId, orderId), eq(payments.status, 'pending'), isNull(payments.verifiedAt)))
   return startPayment(orderId)

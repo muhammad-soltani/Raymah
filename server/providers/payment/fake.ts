@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import type { PaymentGateway } from './types'
+import { field, type PaymentGateway } from './types'
 
 /**
  * Development/test gateway. The "bank page" is /payment/fake-gateway in this app; its
@@ -29,9 +29,8 @@ export function createFakeGateway(appUrl: string): FakeGateway {
       return true
     },
 
-    parseCallback(query) {
-      const authority = typeof query.Authority === 'string' ? query.Authority : null
-      return { authority, cancelled: query.Status !== 'OK' }
+    parseCallback(params) {
+      return { authority: field(params, 'Authority'), cancelled: field(params, 'Status') !== 'OK' }
     },
 
     async verifyPayment({ authority, amount }) {

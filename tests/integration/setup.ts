@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { SmsProvider } from '../../server/providers/sms'
 import { createLocalStorage } from '../../server/providers/storage/local'
+import type { PaymentGateway } from '../../server/providers/payment'
 import { createFakeGateway } from '../../server/providers/payment/fake'
 import { setAppContext } from '../../server/utils/context'
 import { invalidateStoreConfig } from '../../server/utils/store-config'
@@ -45,7 +46,8 @@ export async function setupTestDb() {
   const recorder = createRecordingSms()
   const uploadDir = mkdtempSync(join(tmpdir(), 'raymah-test-'))
   const payment = createFakeGateway('http://localhost:8200')
-  setAppContext({ db, sms: recorder.sms, storage: createLocalStorage(uploadDir), payment, appUrl: 'http://localhost:8200', authSecret: 'test-secret-that-is-at-least-32-characters' })
+  const gateways = new Map<string, PaymentGateway>([['fake', payment]])
+  setAppContext({ db, sms: recorder.sms, storage: createLocalStorage(uploadDir), gateways, appUrl: 'http://localhost:8200', authSecret: 'test-secret-that-is-at-least-32-characters' })
 
   async function reset() {
     await db.execute(sql`truncate users, sessions, otp_codes, rate_limit_events, addresses, orders, carts, reviews, blog_posts, blog_categories, contact_messages, products, categories, attributes, tags, media restart identity cascade`)
@@ -62,5 +64,5 @@ export async function setupTestDb() {
     rmSync(uploadDir, { recursive: true, force: true })
   }
 
-  return { db, recorder, uploadDir, payment, reset, close }
+  return { db, recorder, uploadDir, payment, gateways, reset, close }
 }

@@ -1,4 +1,4 @@
-import { PaymentGatewayError, type PaymentGateway } from './types'
+import { field, PaymentGatewayError, type PaymentGateway } from './types'
 
 interface ZarinpalOptions {
   merchantId: string
@@ -50,9 +50,8 @@ export function createZarinpalGateway(options: ZarinpalOptions): PaymentGateway 
       return { authority: res.data.authority, redirectUrl: `${host}/pg/StartPay/${res.data.authority}` }
     },
 
-    parseCallback(query) {
-      const authority = typeof query.Authority === 'string' ? query.Authority : null
-      return { authority, cancelled: query.Status !== 'OK' }
+    parseCallback(params) {
+      return { authority: field(params, 'Authority'), cancelled: field(params, 'Status') !== 'OK' }
     },
 
     async verifyPayment({ authority, amount }) {

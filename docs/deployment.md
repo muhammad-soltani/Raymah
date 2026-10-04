@@ -43,8 +43,8 @@ Edit `.env`:
 | `POSTGRES_PASSWORD` | A long random password (`openssl rand -hex 24`). **Required** if the database is reachable remotely. |
 | `NUXT_AUTH_SECRET` | A long random string (`openssl rand -base64 48`). |
 | `NUXT_ADMIN_PHONE` | Your mobile number; it gets the admin role on startup. |
-| `NUXT_SMS_PROVIDER` | `kavenegar`, plus `NUXT_KAVENEGAR_API_KEY`, `NUXT_KAVENEGAR_OTP_TEMPLATE` and, optionally, `NUXT_KAVENEGAR_SENDER`. |
-| `NUXT_PAYMENT_PROVIDER` | `zarinpal`, plus `NUXT_ZARINPAL_MERCHANT_ID`; `NUXT_ZARINPAL_SANDBOX=false` for real payments. |
+| `NUXT_SMS_PROVIDER` | `melipayamak` (or `kavenegar`) with its variables; see **SMS** below. |
+| `NUXT_PAYMENT_PROVIDER` | Leave **empty** in production. (`fake` adds the test gateway and is refused on an `https://` site.) Real gateways are enabled by their credentials; see **Payment methods** below. |
 | `POSTGRES_BIND` | Leave at `127.0.0.1` unless you need remote access (§6). |
 
 `NUXT_DATABASE_URL` and `TEST_DATABASE_URL` are only used when running outside Docker.
@@ -53,9 +53,31 @@ Safety checks at startup:
 - **The app refuses to start** if `NUXT_AUTH_SECRET` is missing or short, or if the fake payment gateway is configured on an `https://` address. The reason is shown in `docker compose logs app`.
 - **With the console SMS provider**, login codes only appear in the log. The app logs a warning about this.
 
-**Kavenegar template:** in the Kavenegar panel create a *Verify (lookup)* template whose text contains `%token`, e.g. `کد ورود شما به رایماه: %token`, and put its name in `NUXT_KAVENEGAR_OTP_TEMPLATE`.
+### SMS
 
-**Zarinpal:** the callback URL `NUXT_PUBLIC_APP_URL/api/v1/payments/callback` is sent with each payment. Test with `NUXT_ZARINPAL_SANDBOX=true` first.
+**Melipayamak** (`NUXT_SMS_PROVIDER=melipayamak`):
+1. In the panel, under *وب‌سرویس خدماتی (پیامک‌های الگو)*, create a pattern whose text contains `{0}`, e.g. `کد ورود شما به رایماه: {0}`. Once it is approved, put its number (bodyId) in `NUXT_MELIPAYAMAK_OTP_BODY_ID`. Pattern messages go out on the shared service line, so they also reach numbers that block advertising SMS.
+2. Set `NUXT_MELIPAYAMAK_USERNAME` and `NUXT_MELIPAYAMAK_PASSWORD`. For the password you can use the panel password or, better, the API key from the panel's web-service page.
+3. Optional: `NUXT_MELIPAYAMAK_SENDER` = your own line number. Order notifications ("shipped", "cancelled", "card transfer rejected") are sent from it. Without it, login codes still work and notifications are skipped (logged as a warning).
+
+**Kavenegar** (`NUXT_SMS_PROVIDER=kavenegar`): create a *Verify (lookup)* template whose text contains `%token` and put its name in `NUXT_KAVENEGAR_OTP_TEMPLATE`, along with `NUXT_KAVENEGAR_API_KEY`.
+
+### Payment methods
+
+Each gateway becomes available when its credentials are in `.env`. If only some of a gateway's variables are set, the app refuses to start and logs the names of the missing ones. You then switch each method on or off in **Admin → روش‌های پرداخت**, and customers see only the methods that are on. Gateways return customers to `NUXT_PUBLIC_APP_URL/api/v1/payments/callback/<gateway>`, which is sent with each payment.
+
+| Method | `.env` | Notes |
+|---|---|---|
+| Zarinpal | `NUXT_ZARINPAL_MERCHANT_ID`, `NUXT_ZARINPAL_SANDBOX=false` | Test with sandbox `true` first. |
+| SnappPay (instalments) | `NUXT_SNAPPPAY_BASE_URL`, `_USERNAME`, `_PASSWORD`, `_CLIENT_ID`, `_CLIENT_SECRET` | All five come from SnappPay. Give them `https://raymah.ir` as the return-URL base and the **server's IP** for their whitelist. Checkout asks SnappPay whether the cart total is eligible and hides the option if not. A payment is verified and settled immediately; if settling fails it is reverted. |
+| DigiPay | `NUXT_DIGIPAY_USERNAME`, `_PASSWORD`, `_CLIENT_ID`, `_CLIENT_SECRET`, `NUXT_DIGIPAY_SANDBOX`, `NUXT_DIGIPAY_TICKET_TYPE` (default 11) | Type 11 lets the customer pay by wallet, card, or DigiPay credit if your contract includes it. For credit/BNPL purchases the shop reports delivery to DigiPay automatically when you mark the order **shipped**. If that report fails, a note appears in the order history; record the delivery in the DigiPay panel instead. |
+| Card-to-card | none | Enter the card number, holder name (and optionally bank, Sheba and instructions) on the admin page, plus how many hours the customer has to pay. See below. |
+
+**Card-to-card flow:**
+1. The customer chooses card-to-card. The order is created and its items are reserved for the configured hours (default 24).
+2. The order page shows the card and amount. After transferring, the customer enters the bank reference number, the last 4 digits of their card, and the date and time.
+3. The order shows as *در انتظار تأیید واریز* in **Admin → سفارش‌ها**, which has a filter for these and counts them in the sidebar badge. Check your bank account, then open the order and press **تأیید واریز** (the order becomes paid) or **رد واریز** with a reason. On a reject, the customer gets an SMS and can submit corrected details within a fresh window.
+4. While a transfer is waiting for review, the order does not expire.
 
 ## 4. Start
 

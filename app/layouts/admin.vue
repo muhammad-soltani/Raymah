@@ -23,6 +23,7 @@ const sections: { to: string, label: string, icon: IconName, permission: Permiss
   { to: '/admin/messages', label: 'پیام‌ها', icon: 'mail', permission: 'contact.manage', ready: true, badge: 'newMessages' },
   { to: '/admin/reports', label: 'گزارش‌ها', icon: 'search', permission: 'report.view', ready: true },
   { to: '/admin/roles', label: 'نقش‌ها', icon: 'sparkle', permission: 'role.manage', ready: true },
+  { to: '/admin/payments', label: 'روش‌های پرداخت', icon: 'card', permission: 'settings.manage', ready: true },
   { to: '/admin/settings', label: 'تنظیمات', icon: 'pin', permission: 'settings.manage', ready: true },
 ]
 const visible = computed(() => sections.filter(s => can(s.permission)))

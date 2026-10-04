@@ -2,6 +2,7 @@ import type { ApiSuccess } from '#shared/types/api'
 
 interface Badges {
   ordersToProcess: number
+  cardReviews: number
   pendingReviews: number
   newMessages: number
 }

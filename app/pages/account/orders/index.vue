@@ -31,6 +31,7 @@ const { data, status, refresh } = await useFetch<ApiSuccess<OrderSummary[], Pagi
             <div class="flex flex-wrap items-center gap-2">
               <p class="font-medium">سفارش {{ formatNumber(o.number) }}</p>
               <CommerceOrderStatusBadge :status="o.status" />
+              <UiBadge v-if="o.awaitingReview" tone="info">در انتظار تأیید واریز</UiBadge>
             </div>
             <p class="mt-1 text-xs text-muted">{{ formatDate(o.createdAt) }} · {{ formatNumber(o.itemCount) }} کالا</p>
           </div>

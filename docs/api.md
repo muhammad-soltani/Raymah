@@ -47,6 +47,12 @@ Base path `/api/v1`. JSON in, JSON out.
 | GET | `/api/v1/categories` | public | Published category tree. |
 | GET | `/api/v1/categories/:slug` | public | Get one category |
 
+## checkout
+
+| Method | Path | Access | Description |
+|---|---|---|---|
+| GET | `/api/v1/checkout/payment-methods` | login | Payment methods for the signed-in customer's current cart (the amount comes from the server cart). |
+
 ## contact
 
 | Method | Path | Access | Description |
@@ -66,7 +72,8 @@ Base path `/api/v1`. JSON in, JSON out.
 | GET | `/api/v1/orders` | login | List orders |
 | POST | `/api/v1/orders` | login | Checkout: creates an order from the cart, reserves stock, and returns the gateway URL. |
 | GET | `/api/v1/orders/:id` | login | Get one order |
-| POST | `/api/v1/orders/:id/pay` | login | Starts a new payment attempt for an order that is still awaiting payment. |
+| POST | `/api/v1/orders/:id/card-receipt` | login | Card-to-card: the customer reports their transfer; an admin confirms it. |
+| POST | `/api/v1/orders/:id/pay` | login | Starts a new payment attempt for an order still awaiting payment, optionally with another method. |
 
 ## pages
 
@@ -78,7 +85,8 @@ Base path `/api/v1`. JSON in, JSON out.
 
 | Method | Path | Access | Description |
 |---|---|---|---|
-| GET | `/api/v1/payments/callback` | public | * The gateway sends the customer back here. Verification happens server-side; the query string is only used to find the payment. Always ends with a redirect to the result page. |
+| GET | `/api/v1/payments/callback` | public | * Callback address used before each gateway got its own (/callback/<gateway>). Kept so payments started before an upgrade still complete. Always ends with a redirect to the result page. |
+| ANY | `/api/v1/payments/callback/:provider` | public | * The gateway sends the customer back here: Zarinpal with a GET query string, SnappPay and DigiPay with a POSTed form. Verification happens server-side; these values are only used to find the payment. Always ends with a redirect to the result page. |
 | POST | `/api/v1/payments/fake/complete` | public | Development only: the fake bank page reports the outcome here, then follows the returned callback URL. |
 
 ## product-filters
@@ -192,6 +200,7 @@ Base path `/api/v1`. JSON in, JSON out.
 |---|---|---|---|
 | GET | `/api/v1/admin/orders` | `order.view` | List orders |
 | GET | `/api/v1/admin/orders/:id` | `order.view` | Get one order |
+| POST | `/api/v1/admin/orders/:id/card-review` | `order.manage` | Approve (order becomes paid) or reject (customer may resend) a card-to-card transfer. |
 | POST | `/api/v1/admin/orders/:id/status` | `order.manage` | Moves an order along its lifecycle; invalid transitions are rejected by the state machine. |
 
 ## admin/pages
@@ -203,6 +212,13 @@ Base path `/api/v1`. JSON in, JSON out.
 | DELETE | `/api/v1/admin/pages/:id` | `blog.manage` | Delete a page |
 | GET | `/api/v1/admin/pages/:id` | `blog.manage` | Get one page |
 | PUT | `/api/v1/admin/pages/:id` | `blog.manage` | Update a page |
+
+## admin/payment-settings
+
+| Method | Path | Access | Description |
+|---|---|---|---|
+| GET | `/api/v1/admin/payment-settings` | `settings.manage` | Payment methods with their on/off state and setup status, plus the card-to-card account. |
+| PUT | `/api/v1/admin/payment-settings` | `settings.manage` | Switches payment methods on or off and saves the card-to-card account; applies to new checkouts. |
 
 ## admin/products
 

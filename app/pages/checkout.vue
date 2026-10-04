@@ -1,7 +1,8 @@
 <script lang="ts" setup>
 import type { ApiSuccess } from '#shared/types/api'
 import type { Address } from '#shared/types/auth'
-import type { CartView, CheckoutResult } from '#shared/types/commerce'
+import type { CartView, CheckoutPaymentMethod, CheckoutResult } from '#shared/types/commerce'
+import type { PaymentMethod } from '#shared/utils/payment-methods'
 
 definePageMeta({ middleware: 'auth' })
 useSeoMeta({ title: 'تکمیل خرید', robots: 'noindex' })
@@ -10,13 +11,21 @@ const toast = useToast()
 const store = useStoreConfig()
 const { cart } = useCart()
 
-const [{ data: cartData, refresh: refreshCart }, { data: addressData, refresh: refreshAddresses }] = await Promise.all([
+const [{ data: cartData, refresh: refreshCart }, { data: addressData, refresh: refreshAddresses }, { data: methodData, refresh: refreshMethods }] = await Promise.all([
   useFetch<ApiSuccess<CartView>>('/api/v1/cart', { key: 'checkout-cart' }),
   useFetch<ApiSuccess<Address[]>>('/api/v1/users/me/addresses', { key: 'checkout-addresses' }),
+  useFetch<ApiSuccess<CheckoutPaymentMethod[]>>('/api/v1/checkout/payment-methods', { key: 'checkout-methods' }),
 ])
 const view = computed(() => cartData.value?.data ?? null)
 watch(view, v => v && (cart.value = v), { immediate: true })
 const addresses = computed(() => addressData.value?.data ?? [])
+const methods = computed(() => methodData.value?.data ?? [])
+const paymentMethod = ref<PaymentMethod | ''>(methods.value.find(m => m.available)?.method ?? '')
+// Keep a valid choice when the list changes (e.g. the cart total moved out of a credit limit).
+watch(methods, (list) => {
+  if (!list.some(m => m.method === paymentMethod.value && m.available)) paymentMethod.value = list.find(m => m.available)?.method ?? ''
+})
+const isCardToCard = computed(() => paymentMethod.value === 'card_to_card')
 
 const addressId = ref(addresses.value.find(a => a.isDefault)?.id ?? addresses.value[0]?.id ?? '')
 const note = ref('')
@@ -37,16 +46,29 @@ async function placeOrder() {
     formError.value = 'یک نشانی برای ارسال انتخاب یا اضافه کنید.'
     return
   }
+  if (!paymentMethod.value) {
+    formError.value = 'یک روش پرداخت انتخاب کنید.'
+    return
+  }
   submitting.value = true
   try {
-    const res = await $fetch<ApiSuccess<CheckoutResult>>('/api/v1/orders', { method: 'POST', body: { addressId: addressId.value, note: note.value } })
-    // Leave the app for the payment gateway; it returns to /api/v1/payments/callback.
-    window.location.href = res.data.redirectUrl
+    const res = await $fetch<ApiSuccess<CheckoutResult>>('/api/v1/orders', {
+      method: 'POST',
+      body: { addressId: addressId.value, paymentMethod: paymentMethod.value, note: note.value },
+    })
+    if (res.data.redirectUrl.startsWith('/')) {
+      // Card-to-card: the order page shows where to transfer and takes the transfer details.
+      await refreshCart()
+      await navigateTo(res.data.redirectUrl)
+    } else {
+      // Leave the app for the payment gateway; it returns to /api/v1/payments/callback/<gateway>.
+      window.location.href = res.data.redirectUrl
+    }
   } catch (error) {
     const parsed = parseApiError(error)
     formError.value = parsed.message
     toast.error(parsed.message)
-    await refreshCart()
+    await Promise.all([refreshCart(), refreshMethods()])
     submitting.value = false
   }
 }
@@ -111,6 +133,30 @@ async function placeOrder() {
         </UiCard>
 
         <UiCard>
+          <h2 class="mb-4 text-lg">روش پرداخت</h2>
+          <UiAlert v-if="!methods.length" tone="warning">در حال حاضر امکان پرداخت فعال نیست. لطفاً بعداً تلاش کنید یا با فروشگاه تماس بگیرید.</UiAlert>
+          <fieldset v-else class="flex flex-col gap-3">
+            <legend class="sr-only">انتخاب روش پرداخت</legend>
+            <label
+              v-for="m in methods"
+              :key="m.method"
+              class="flex gap-3 rounded-md border p-4 transition-colors has-focus-visible:ring-2 has-focus-visible:ring-ring"
+              :class="[
+                !m.available ? 'cursor-not-allowed opacity-60' : 'cursor-pointer',
+                paymentMethod === m.method ? 'border-primary bg-accent/40' : 'border-border hover:border-primary/40',
+              ]"
+            >
+              <input v-model="paymentMethod" type="radio" name="payment-method" :value="m.method" :disabled="!m.available" class="mt-1 size-4 accent-(--primary)">
+              <span class="flex flex-col gap-1 text-sm">
+                <span class="font-medium">{{ m.label }}</span>
+                <span class="leading-6 text-muted">{{ m.description }}</span>
+                <span v-if="m.note" class="text-xs" :class="m.available ? 'text-primary' : 'text-muted'">{{ m.note }}</span>
+              </span>
+            </label>
+          </fieldset>
+        </UiCard>
+
+        <UiCard>
           <UiTextarea v-model="note" label="توضیحات سفارش (اختیاری)" placeholder="مثلاً رنگ نخ گلدوزی یا زمان مناسب تحویل" rows="3" maxlength="500" />
         </UiCard>
       </div>
@@ -118,11 +164,12 @@ async function placeOrder() {
       <UiCard class="flex flex-col gap-4 lg:sticky lg:top-28">
         <h2 class="text-lg">پرداخت</h2>
         <CommerceOrderTotals :subtotal="view.subtotal" :shipping="view.shipping" :total="view.total" :free-over="store.shipping.freeOver" />
-        <UiButton size="lg" block :loading="submitting" :disabled="view.blocked || !addresses.length" @click="placeOrder">
-          پرداخت {{ formatPrice(view.total) }}
+        <UiButton size="lg" block :loading="submitting" :disabled="view.blocked || !addresses.length || !paymentMethod" @click="placeOrder">
+          {{ isCardToCard ? 'ثبت سفارش' : `پرداخت ${formatPrice(view.total)}` }}
         </UiButton>
         <p class="text-center text-xs leading-6 text-muted">
-          با زدن دکمه پرداخت به درگاه امن بانکی منتقل می‌شوید. کالاها تا ۳۰ دقیقه برای شما رزرو می‌شوند.
+          <template v-if="isCardToCard">پس از ثبت سفارش، شماره کارت فروشگاه نمایش داده می‌شود. پس از واریز، اطلاعات آن را در صفحه سفارش ثبت کنید.</template>
+          <template v-else>با زدن دکمه پرداخت به درگاه امن پرداخت منتقل می‌شوید. کالاها تا ۳۰ دقیقه برای شما رزرو می‌شوند.</template>
         </p>
       </UiCard>
     </div>
