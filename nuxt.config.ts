@@ -57,8 +57,8 @@ export default defineNuxtConfig({
     kavenegarApiKey: '',
     kavenegarOtpTemplate: '',
     kavenegarSender: '',
-    melipayamakUsername: '',
-    melipayamakPassword: '',
+    /** API key from console.melipayamak.com. */
+    melipayamakApiKey: '',
     /** Id of the approved OTP pattern (bodyId); its text contains {0}. */
     melipayamakOtpBodyId: '',
     /** Own sender line for order notifications (optional). */

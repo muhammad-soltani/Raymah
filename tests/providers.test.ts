@@ -206,26 +206,33 @@ describe('DigiPay', () => {
 })
 
 describe('Melipayamak', () => {
-  const sms = (sender?: string) => createMelipayamakSms({ username: '09120000000', password: 'api-key', otpBodyId: '123456', sender, baseUrl: base })
+  const KEY = 'abc123-api-key'
+  const sms = (sender?: string) => createMelipayamakSms({ apiKey: KEY, otpBodyId: '123456', sender, baseUrl: base })
 
-  it('sends OTP through the approved pattern on the service line', async () => {
-    routes['POST /BaseServiceNumber'] = () => ({ json: { Value: '4567891234567890123', RetStatus: 1, StrRetStatus: 'Ok' } })
+  it('sends OTP through the approved pattern with the API key in the URL', async () => {
+    routes[`POST /shared/${KEY}`] = () => ({ json: { recId: 4567891234567890, status: 'ارسال موفق بود' } })
     await sms().sendOtp('09121234567', '48213')
-    expect(form(requests[0]!)).toEqual({ username: '09120000000', password: 'api-key', to: '09121234567', bodyId: '123456', text: '48213' })
+    expect(requests[0]!.headers['content-type']).toMatch(/application\/json/)
+    expect(json(requests[0]!)).toEqual({ bodyId: 123456, to: '09121234567', args: ['48213'] })
   })
 
-  it('treats short error codes as failures without leaking the password', async () => {
-    routes['POST /BaseServiceNumber'] = () => ({ json: { Value: '11', RetStatus: 1, StrRetStatus: 'Ok' } })
-    const error = await sms().sendOtp('09121234567', '48213').catch((e: Error) => e)
-    expect(error).toBeInstanceOf(Error)
-    expect((error as Error).message).toContain('11')
-    expect((error as Error).message).not.toContain('api-key')
+  it('treats error codes and failed statuses as failures without leaking the key', async () => {
+    routes[`POST /shared/${KEY}`] = () => ({ json: { recId: 11, status: 'متن حاوی کلمات فیلتر شده است' } })
+    const rejected = await sms().sendOtp('09121234567', '48213').catch((e: Error) => e)
+    expect(rejected).toBeInstanceOf(Error)
+    expect((rejected as Error).message).toContain('فیلتر')
+    expect((rejected as Error).message).not.toContain(KEY)
+
+    routes[`POST /shared/${KEY}`] = () => ({ status: 401, json: { recId: null, status: 'کلید نامعتبر است' } })
+    const unauthorized = await sms().sendOtp('09121234567', '48213').catch((e: Error) => e)
+    expect((unauthorized as Error).message).toMatch(/HTTP 401/)
+    expect((unauthorized as Error).message).not.toContain(KEY)
   })
 
   it('sends plain messages from the store line, and refuses without one', async () => {
-    routes['POST /SendSMS'] = () => ({ json: { Value: '4567891234567890124', RetStatus: 1, StrRetStatus: 'Ok' } })
+    routes[`POST /simple/${KEY}`] = () => ({ json: { recId: 4567891234567891, status: 'ارسال موفق بود' } })
     await sms('50001234').sendMessage('09121234567', 'سفارش ارسال شد')
-    expect(form(requests[0]!)).toMatchObject({ to: '09121234567', from: '50001234', text: 'سفارش ارسال شد' })
+    expect(json(requests[0]!)).toEqual({ from: '50001234', to: '09121234567', text: 'سفارش ارسال شد' })
     await expect(sms().sendMessage('09121234567', 'x')).rejects.toThrow(/sender line/)
   })
 })

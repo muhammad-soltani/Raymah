@@ -57,7 +57,7 @@ Safety checks at startup:
 
 **Melipayamak** (`NUXT_SMS_PROVIDER=melipayamak`):
 1. In the panel, under *وب‌سرویس خدماتی (پیامک‌های الگو)*, create a pattern whose text contains `{0}`, e.g. `کد ورود شما به رایماه: {0}`. Once it is approved, put its number (bodyId) in `NUXT_MELIPAYAMAK_OTP_BODY_ID`. Pattern messages go out on the shared service line, so they also reach numbers that block advertising SMS.
-2. Set `NUXT_MELIPAYAMAK_USERNAME` and `NUXT_MELIPAYAMAK_PASSWORD`. For the password you can use the panel password or, better, the API key from the panel's web-service page.
+2. Set `NUXT_MELIPAYAMAK_API_KEY` to the API key from console.melipayamak.com.
 3. Optional: `NUXT_MELIPAYAMAK_SENDER` = your own line number. Order notifications ("shipped", "cancelled", "card transfer rejected") are sent from it. Without it, login codes still work and notifications are skipped (logged as a warning).
 
 **Kavenegar** (`NUXT_SMS_PROVIDER=kavenegar`): create a *Verify (lookup)* template whose text contains `%token` and put its name in `NUXT_KAVENEGAR_OTP_TEMPLATE`, along with `NUXT_KAVENEGAR_API_KEY`.

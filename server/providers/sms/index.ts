@@ -8,8 +8,7 @@ export interface SmsConfig {
   kavenegarApiKey: string
   kavenegarOtpTemplate: string
   kavenegarSender: string
-  melipayamakUsername: string
-  melipayamakPassword: string
+  melipayamakApiKey: string
   melipayamakOtpBodyId: string
   melipayamakSender: string
 }
@@ -20,8 +19,7 @@ export function createSmsProvider(config: SmsConfig): SmsProvider {
     case 'melipayamak':
       // String(): Nuxt parses numeric-looking env values (usernames, line numbers, ids) into numbers.
       return createMelipayamakSms({
-        username: String(config.melipayamakUsername),
-        password: String(config.melipayamakPassword),
+        apiKey: String(config.melipayamakApiKey),
         otpBodyId: String(config.melipayamakOtpBodyId),
         sender: String(config.melipayamakSender) || undefined,
       })

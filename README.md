@@ -56,7 +56,7 @@ pnpm dev                    # http://localhost:8200
 - Customers sign in with their mobile number and a 5-digit SMS code. The first sign-in creates the account. Setting a password is optional (Account → Security).
 - **First admin:** set `NUXT_ADMIN_PHONE=09xxxxxxxxx` in `.env` and restart. On startup that number gets the `admin` role. Sign in with it and open `/admin`.
 - Roles and permissions: permission keys live in `shared/utils/permissions.ts` and are synced to the DB on startup. `admin` always has every permission.
-- **SMS:** `NUXT_SMS_PROVIDER=console` prints codes to the server log (`docker compose logs -f app`). For real SMS use `melipayamak` (an approved pattern containing `{0}`, its bodyId in `NUXT_MELIPAYAMAK_OTP_BODY_ID`, plus username and password/API key) or `kavenegar`. Setup steps are in docs/deployment.md.
+- **SMS:** `NUXT_SMS_PROVIDER=console` prints codes to the server log (`docker compose logs -f app`). For real SMS use `melipayamak` (an approved pattern containing `{0}`, its bodyId in `NUXT_MELIPAYAMAK_OTP_BODY_ID`, plus `NUXT_MELIPAYAMAK_API_KEY`) or `kavenegar`. Setup steps are in docs/deployment.md.
 - OTP rules: codes expire after 2 minutes, allow 5 attempts, and can be resent after 60 seconds. Limits are 5 per phone and 20 per IP per hour.
 - In production behind a reverse proxy, set `NUXT_TRUST_PROXY=true` so rate limits see real client IPs. Serve over HTTPS (`NUXT_PUBLIC_APP_URL=https://raymah.ir`) so cookies get the `Secure` flag.
 
