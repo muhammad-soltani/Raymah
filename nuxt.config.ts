@@ -75,6 +75,12 @@ export default defineNuxtConfig({
     snapppayPassword: '',
     snapppayClientId: '',
     snapppayClientSecret: '',
+    /** TorobPay: credentials from the TorobPay merchant panel; the base URL defaults to https://cpg.torobpay.com. */
+    torobpayBaseUrl: '',
+    torobpayUsername: '',
+    torobpayPassword: '',
+    torobpayClientId: '',
+    torobpayClientSecret: '',
     digipayUsername: '',
     digipayPassword: '',
     digipayClientId: '',
@@ -82,6 +88,10 @@ export default defineNuxtConfig({
     digipaySandbox: false,
     /** 11 = DigiPay's universal page (wallet, card, and credit if in the contract). */
     digipayTicketType: 11,
+    /** Torob's Ed25519 public key (PEM or base64) from Torob's API v3 document; verifies Torob's requests. */
+    torobPublicKey: '',
+    /** API token from the Digikala seller panel (seller.digikala.com/api). */
+    digikalaApiToken: '',
     /** Only for staging copies served over HTTPS; never in the real shop. */
     allowFakePayments: false,
     public: {

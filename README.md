@@ -2,7 +2,7 @@
 
 A Persian (RTL) online shop for handmade products, built as a reusable e-commerce platform: Raymah is the first store, and another store can run on the same code with its own settings, branding and data.
 
-**Features:** catalog with product variants, search and filters; cart and checkout with Zarinpal, SnappPay, DigiPay and card-to-card payment (switchable in admin); customer accounts with SMS login; reviews, blog and pages; contact inbox; admin panel with dashboard, reports, users, roles and settings. The site is SEO-ready (sitemap, structured data) and runs in Docker.
+**Features:** catalog with product variants, search and filters; cart and checkout with Zarinpal, SnappPay, TorobPay, DigiPay and card-to-card payment (switchable in admin); customer accounts with SMS login; reviews, blog and pages; contact inbox; admin panel with dashboard, reports, users, roles and settings. The site is SEO-ready (sitemap, structured data) and runs in Docker.
 
 | Document | What's in it |
 |---|---|
@@ -88,11 +88,19 @@ The customer picks a method at checkout. A method is offered when it is **switch
 |---|---|
 | Zarinpal | `NUXT_ZARINPAL_MERCHANT_ID` (`NUXT_ZARINPAL_SANDBOX=true` for the sandbox) |
 | SnappPay (instalments) | `NUXT_SNAPPPAY_*` (five values from SnappPay). Only offered when SnappPay accepts the cart total. |
+| TorobPay (instalments) | `NUXT_TOROBPAY_*` (from the TorobPay merchant panel). Only offered when TorobPay accepts the cart total. |
 | DigiPay | `NUXT_DIGIPAY_*`. Credit/BNPL purchases are reported as delivered when the order is marked shipped. |
 | Card-to-card | Card number and holder name on the admin page. The customer transfers, then enters the reference number; an admin approves or rejects it on the order page. |
 | Test gateway | `NUXT_PAYMENT_PROVIDER=fake`: a built-in bank page at `/payment/fake-gateway`. No money moves; refused on an `https://` site. |
 
 Gateways send customers back to `NUXT_PUBLIC_APP_URL/api/v1/payments/callback/<gateway>`, so `NUXT_PUBLIC_APP_URL` must be the real public address (e.g. `https://raymah.ir`) in production. Details: docs/deployment.md → *Payment methods*.
+
+### Marketplaces
+
+- **Torob:** product API v3 at `/torob_api/v3/products`, with Torob's signed requests verified (`NUXT_TOROB_PUBLIC_KEY`).
+- **Digikala:** price and stock pushed to your seller-panel variants, matched by SKU = supplier code (`NUXT_DIGIKALA_API_TOKEN`). Includes a preview mode.
+
+Both are switched on in Admin → یکپارچه‌سازی. Details: docs/deployment.md → *Marketplaces*.
 
 ## Content
 

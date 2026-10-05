@@ -3,7 +3,7 @@ import type { AddressInfo } from 'node:net'
 import { $fetch as ofetch } from 'ofetch'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { createDigipayGateway } from '../server/providers/payment/digipay'
-import { createSnappPayGateway } from '../server/providers/payment/snapppay'
+import { createSnappPayGateway, createTorobPayGateway } from '../server/providers/payment/installment'
 import type { CreatePaymentInput } from '../server/providers/payment/types'
 import { createMelipayamakSms } from '../server/providers/sms/melipayamak'
 
@@ -137,6 +137,40 @@ describe('SnappPay', () => {
     happyRoutes()
     expect(await gateway().checkEligibility!(2_800_000)).toEqual({ eligible: true, title: 'پرداخت در ۴ قسط', description: '' })
     expect(requests.at(-1)!.query.get('amount')).toBe('2800000')
+  })
+})
+
+describe('TorobPay', () => {
+  const gateway = (baseUrl = base) => createTorobPayGateway({ baseUrl, username: 'tu', password: 'tp', clientId: 'tc', clientSecret: 'ts' })
+  const ok = (response: unknown): Reply => ({ json: { successful: true, response } })
+
+  it('falls back to the default TorobPay address', () => {
+    expect(() => gateway('')).not.toThrow()
+  })
+
+  it('shares the instalment API: login, token with transactionId in the return URL, verify and settle', async () => {
+    routes['POST /api/online/v1/oauth/token'] = () => ({ json: { access_token: 'TJ', expires_in: 3600 } })
+    routes['POST /api/online/payment/v1/token'] = () => ok({ paymentToken: 'TPT', paymentPageUrl: 'https://cpg.torobpay.com/pay/TPT' })
+    routes['POST /api/online/payment/v1/verify'] = () => ok({ transactionId: INPUT.paymentId })
+    routes['POST /api/online/payment/v1/settle'] = () => ok({ transactionId: INPUT.paymentId })
+    const gw = gateway()
+    expect(gw.name).toBe('torobpay')
+
+    const created = await gw.createPayment({ ...INPUT, callbackUrl: 'https://raymah.ir/api/v1/payments/callback/torobpay' })
+    expect(created).toEqual({ authority: INPUT.paymentId, redirectUrl: 'https://cpg.torobpay.com/pay/TPT', meta: { paymentToken: 'TPT' } })
+    expect(form(requests[0]!)).toEqual({ grant_type: 'password', scope: 'online-merchant', username: 'tu', password: 'tp' })
+    expect(requests[0]!.headers.authorization).toBe(basic('tc', 'ts'))
+    expect(json(requests[1]!)).toMatchObject({
+      amount: 2_800_000, paymentMethodTypeDto: 'INSTALLMENT', transactionId: INPUT.paymentId, mobile: '+989121234567',
+      returnURL: `https://raymah.ir/api/v1/payments/callback/torobpay?transactionId=${INPUT.paymentId}`,
+    })
+
+    // TorobPay posts `state`; transactionId arrives in the query string, merged by the callback route.
+    expect(gw.parseCallback({ transactionId: INPUT.paymentId, state: 'OK' })).toEqual({ authority: INPUT.paymentId, cancelled: false })
+    expect(gw.parseCallback({ transactionId: INPUT.paymentId, state: 'FAILED' }).cancelled).toBe(true)
+    const result = await gw.verifyPayment({ authority: INPUT.paymentId, amount: 2_800_000, meta: { paymentToken: 'TPT' }, callback: { state: 'OK' } })
+    expect(result.success).toBe(true)
+    expect(calls().slice(-2)).toEqual(['POST /api/online/payment/v1/verify', 'POST /api/online/payment/v1/settle'])
   })
 })
 

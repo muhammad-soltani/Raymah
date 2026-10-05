@@ -1,5 +1,6 @@
 import { migrate } from 'drizzle-orm/postgres-js/migrator'
 import { normalizeIranianMobile } from '#shared/utils/phone'
+import { scheduledDigikalaSync } from '../services/digikala'
 import { expireStaleOrders } from '../services/order'
 import { pruneOtpCodes } from '../services/otp'
 import { pruneEvents } from '../services/rate-limit'
@@ -8,6 +9,7 @@ import { pruneExpiredSessions } from '../services/session'
 
 const MAINTENANCE_INTERVAL_MS = 6 * 3_600_000
 const ORDER_EXPIRY_INTERVAL_MS = 60_000
+const DIGIKALA_SYNC_INTERVAL_MS = 10 * 60_000
 
 /**
  * Startup: apply migrations (disable with NUXT_RUN_MIGRATIONS=false), sync roles/permissions
@@ -56,9 +58,18 @@ export default defineNitroPlugin(async (nitroApp) => {
   }, ORDER_EXPIRY_INTERVAL_MS)
   expiryTimer.unref()
 
+  // Price/stock to Digikala, when switched on in Admin → یکپارچه‌سازی.
+  const digikalaTimer = setInterval(() => {
+    scheduledDigikalaSync()
+      .then(r => r && (r.changes.length || r.errors.length) && console.info(`[digikala] ${r.changes.length} change(s), ${r.errors.length} error(s)`))
+      .catch(error => console.error('[digikala] sync failed', error))
+  }, DIGIKALA_SYNC_INTERVAL_MS)
+  digikalaTimer.unref()
+
   nitroApp.hooks.hook('close', async () => {
     clearInterval(timer)
     clearInterval(expiryTimer)
+    clearInterval(digikalaTimer)
     await closeDb()
   })
 })

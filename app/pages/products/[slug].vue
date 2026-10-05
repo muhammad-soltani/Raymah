@@ -16,9 +16,10 @@ if (error.value || !data.value) {
 }
 const product = computed(() => data.value!.data)
 
-// --- variant selection: start with the first in-stock variant ---
+// --- variant selection: the one in ?variant= (links from Torob etc.), else the first in-stock one ---
 function initialSelection(p: ProductDetail) {
-  const start = p.variants.find(v => v.stock > 0) ?? p.variants[0]
+  const requested = typeof route.query.variant === 'string' ? p.variants.find(v => v.id === route.query.variant) : undefined
+  const start = requested ?? p.variants.find(v => v.stock > 0) ?? p.variants[0]
   const selection: Record<number, number> = {}
   for (const opt of p.options) {
     const valueId = opt.values.find(v => start?.attributeValueIds.includes(v.id))?.id

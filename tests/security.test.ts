@@ -48,10 +48,11 @@ describe('payment gateway safety', () => {
       paymentProvider: '',
       zarinpalMerchantId: 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee',
       snapppayBaseUrl: 'https://snapp.example', snapppayUsername: 'u', snapppayPassword: 'p', snapppayClientId: 'c', snapppayClientSecret: 's',
+      torobpayUsername: 'u', torobpayPassword: 'p', torobpayClientId: 'c', torobpayClientSecret: 's',
       digipayUsername: 'u', digipayPassword: 'p', digipayClientId: 'c', digipayClientSecret: 's',
       public: { appUrl: 'https://raymah.ir' },
     }
-    expect(names(config)).toEqual(['zarinpal', 'snapppay', 'digipay'])
+    expect(names(config)).toEqual(['zarinpal', 'snapppay', 'torobpay', 'digipay'])
     expect(names({ ...base, paymentProvider: '', public: { appUrl: 'https://raymah.ir' } })).toEqual([])
   })
   it('stops startup when a gateway is half configured, naming what is missing', () => {

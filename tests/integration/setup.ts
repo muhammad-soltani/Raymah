@@ -47,7 +47,9 @@ export async function setupTestDb() {
   const uploadDir = mkdtempSync(join(tmpdir(), 'raymah-test-'))
   const payment = createFakeGateway('http://localhost:8200')
   const gateways = new Map<string, PaymentGateway>([['fake', payment]])
-  setAppContext({ db, sms: recorder.sms, storage: createLocalStorage(uploadDir), gateways, appUrl: 'http://localhost:8200', authSecret: 'test-secret-that-is-at-least-32-characters' })
+  // Tests set these per case (e.g. a generated Torob key pair).
+  const integrations: { torobPublicKey: string, digikalaApiToken: string, digikalaBaseUrl?: string } = { torobPublicKey: '', digikalaApiToken: '' }
+  setAppContext({ db, sms: recorder.sms, storage: createLocalStorage(uploadDir), gateways, appUrl: 'http://localhost:8200', authSecret: 'test-secret-that-is-at-least-32-characters', integrations })
 
   async function reset() {
     await db.execute(sql`truncate users, sessions, otp_codes, rate_limit_events, addresses, orders, carts, reviews, blog_posts, blog_categories, contact_messages, products, categories, attributes, tags, media restart identity cascade`)
@@ -64,5 +66,5 @@ export async function setupTestDb() {
     rmSync(uploadDir, { recursive: true, force: true })
   }
 
-  return { db, recorder, uploadDir, payment, gateways, reset, close }
+  return { db, recorder, uploadDir, payment, gateways, integrations, reset, close }
 }

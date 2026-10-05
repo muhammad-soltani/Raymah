@@ -16,6 +16,8 @@ export interface AppContext {
   /** Public base URL, e.g. https://raymah.ir (used for payment callbacks). */
   appUrl: string
   authSecret: string
+  /** Secrets for marketplace integrations (empty = not configured). */
+  integrations: { torobPublicKey: string, digikalaApiToken: string, /** Tests only. */ digikalaBaseUrl?: string }
 }
 
 let context: AppContext | undefined
@@ -33,6 +35,10 @@ export function useAppContext(): AppContext {
       gateways: createPaymentGateways(config),
       appUrl: config.public.appUrl,
       authSecret: config.authSecret,
+      integrations: {
+        torobPublicKey: String(config.torobPublicKey ?? '').trim(),
+        digikalaApiToken: String(config.digikalaApiToken ?? '').trim(),
+      },
     }
   }
   return context

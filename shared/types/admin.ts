@@ -114,3 +114,44 @@ export interface AdminPaymentSettings {
   methods: AdminPaymentMethod[]
   cardToCard: PaymentSettings['cardToCard']
 }
+
+/** Admin-editable integration settings (the `integrations` row of the settings table). */
+export interface IntegrationSettings {
+  torob: { enabled: boolean }
+  digikala: {
+    enabled: boolean
+    syncPrice: boolean
+    syncStock: boolean
+    /** Added to this shop's price on Digikala (e.g. to cover commission). 0 = same price. */
+    priceMarkupPercent: number
+  }
+}
+
+/** Outcome of one Digikala sync run (or preview). */
+export interface DigikalaSyncResult {
+  at: string
+  dryRun: boolean
+  /** Digikala variants whose price or stock was (or would be) changed. */
+  changes: { sku: string, digikalaVariantId: number, title: string, price?: { from: number, to: number }, stock?: { from: number, to: number } }[]
+  unchanged: number
+  /** SKUs in this shop with no Digikala variant using that supplier code. */
+  unmatched: string[]
+  /** Active variants without a SKU (cannot be matched). */
+  withoutSku: number
+  errors: string[]
+}
+
+export interface AdminIntegrations {
+  torob: {
+    enabled: boolean
+    publicKeyConfigured: boolean
+    /** Address to give Torob in its shop panel. */
+    endpointUrl: string
+    lastRequestAt: string | null
+    lastError: string | null
+  }
+  digikala: IntegrationSettings['digikala'] & {
+    tokenConfigured: boolean
+    lastSync: DigikalaSyncResult | null
+  }
+}

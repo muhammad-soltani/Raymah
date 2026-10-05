@@ -71,3 +71,15 @@ export const paymentSettingsSchema = z.object({
 })
 
 export type PaymentSettingsInput = z.output<typeof paymentSettingsSchema>
+
+export const integrationSettingsSchema = z.object({
+  torob: z.object({ enabled: z.boolean() }),
+  digikala: z.object({
+    enabled: z.boolean(),
+    syncPrice: z.boolean(),
+    syncStock: z.boolean(),
+    priceMarkupPercent: z.number().min(0, 'حداقل ۰٪.').max(100, 'حداکثر ۱۰۰٪.'),
+  }),
+})
+
+export type IntegrationSettingsInput = z.output<typeof integrationSettingsSchema>

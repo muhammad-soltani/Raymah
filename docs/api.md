@@ -171,6 +171,14 @@ Base path `/api/v1`. JSON in, JSON out.
 |---|---|---|---|
 | GET | `/api/v1/admin/dashboard` | `admin.access` | Dashboard; each section is included only if the admin has the matching permission. |
 
+## admin/integrations
+
+| Method | Path | Access | Description |
+|---|---|---|---|
+| GET | `/api/v1/admin/integrations` | `settings.manage` | Torob and Digikala: on/off state, whether their secrets are set, and last activity. |
+| PUT | `/api/v1/admin/integrations` | `settings.manage` | Update an integration |
+| POST | `/api/v1/admin/integrations/digikala/sync` | `settings.manage` | Preview ({ dryRun: true }) or push price/stock changes to Digikala now. |
+
 ## admin/markdown-preview
 
 | Method | Path | Access | Description |

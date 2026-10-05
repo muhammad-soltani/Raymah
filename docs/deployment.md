@@ -70,6 +70,7 @@ Each gateway becomes available when its credentials are in `.env`. If only some 
 |---|---|---|
 | Zarinpal | `NUXT_ZARINPAL_MERCHANT_ID`, `NUXT_ZARINPAL_SANDBOX=false` | Test with sandbox `true` first. |
 | SnappPay (instalments) | `NUXT_SNAPPPAY_BASE_URL`, `_USERNAME`, `_PASSWORD`, `_CLIENT_ID`, `_CLIENT_SECRET` | All five come from SnappPay. Give them `https://raymah.ir` as the return-URL base and the **server's IP** for their whitelist. Checkout asks SnappPay whether the cart total is eligible and hides the option if not. A payment is verified and settled immediately; if settling fails it is reverted. |
+| TorobPay (instalments) | `NUXT_TOROBPAY_USERNAME`, `_PASSWORD`, `_CLIENT_ID`, `_CLIENT_SECRET` (optional `NUXT_TOROBPAY_BASE_URL`, default `https://cpg.torobpay.com`) | Credentials come from the TorobPay merchant panel. TorobPay uses the same flow as SnappPay: an eligibility check at checkout, then verify, then settle, with a revert if settling fails. |
 | DigiPay | `NUXT_DIGIPAY_USERNAME`, `_PASSWORD`, `_CLIENT_ID`, `_CLIENT_SECRET`, `NUXT_DIGIPAY_SANDBOX`, `NUXT_DIGIPAY_TICKET_TYPE` (default 11) | Type 11 lets the customer pay by wallet, card, or DigiPay credit if your contract includes it. For credit/BNPL purchases the shop reports delivery to DigiPay automatically when you mark the order **shipped**. If that report fails, a note appears in the order history; record the delivery in the DigiPay panel instead. |
 | Card-to-card | none | Enter the card number, holder name (and optionally bank, Sheba and instructions) on the admin page, plus how many hours the customer has to pay. See below. |
 
@@ -78,6 +79,23 @@ Each gateway becomes available when its credentials are in `.env`. If only some 
 2. The order page shows the card and amount. After transferring, the customer enters the bank reference number, the last 4 digits of their card, and the date and time.
 3. The order shows as *در انتظار تأیید واریز* in **Admin → سفارش‌ها**, which has a filter for these and counts them in the sidebar badge. Check your bank account, then open the order and press **تأیید واریز** (the order becomes paid) or **رد واریز** with a reason. On a reject, the customer gets an SMS and can submit corrected details within a fresh window.
 4. While a transfer is waiting for review, the order does not expire.
+
+### Marketplaces (Torob, Digikala)
+
+Both are switched on in **Admin → یکپارچه‌سازی**; their secrets go in `.env`.
+
+**Torob (product API v3).** Torob reads your products directly from `https://raymah.ir/torob_api/v3/products`, which the admin page shows with a copy button. Register that address in the Torob shop panel.
+- Torob signs every request with an Ed25519 token (`X-Torob-Token`). Copy Torob's public key from its API v3 document into `NUXT_TOROB_PUBLIC_KEY`. A PEM key works, on one line with `
+` between lines. Until the key is set and the switch is on, the address answers 404. Requests without a valid token for raymah.ir get 401, and the latest refused request is shown in admin.
+- Each active variant is one Torob item, and the variants of a product are grouped together. Prices are sent in **Toman** (current price, plus old price when discounted). The link opens the product page with that variant selected.
+
+**Digikala (seller panel sync).** Price and stock flow one way, from this shop to your Digikala listings. Orders placed on Digikala are not pulled back.
+1. In the Digikala seller panel, create an API token and put it in `NUXT_DIGIKALA_API_TOKEN`.
+2. For each Digikala variant, set its supplier code (کد تأمین‌کننده) to the **SKU** of the matching variant here. Variants without a SKU can't be matched.
+3. On the admin page, choose what to send (price, stock, or both) and an optional price increase in percent, for example to cover commission. Prices are rounded up to 100 Toman.
+4. Press **پیش‌نمایش تغییرات**. It lists every change it would make without sending anything, plus the SKUs that have no match on Digikala. Check that the prices look right, then press **همگام‌سازی اکنون** or switch on the automatic sync (every 10 minutes).
+
+Stock sent to Digikala is what is available here after reservations. Hidden or deactivated variants send 0.
 
 ## 4. Start
 
