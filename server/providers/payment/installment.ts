@@ -95,13 +95,13 @@ export function createInstallmentGateway(options: InstallmentOptions): PaymentGa
       return { eligible: res.response.eligible, title: res.response.title_message, description: res.response.description }
     },
 
-    async createPayment({ paymentId, amount, callbackUrl, mobile, orderNumber, shipping, items }) {
+    async createPayment({ paymentId, amount, callbackUrl, mobile, orderNumber, shipping, discount, items }) {
       const returnURL = options.transactionIdInReturnUrl
         ? `${callbackUrl}${callbackUrl.includes('?') ? '&' : '?'}transactionId=${encodeURIComponent(paymentId)}`
         : callbackUrl
       const res = await call<{ paymentToken: string, paymentPageUrl: string }>('POST', '/api/online/payment/v1/token', {
         amount,
-        discountAmount: 0,
+        discountAmount: discount,
         externalSourceAmount: 0,
         ...(mobile ? { mobile: `+98${mobile.slice(1)}` } : {}),
         paymentMethodTypeDto: 'INSTALLMENT',

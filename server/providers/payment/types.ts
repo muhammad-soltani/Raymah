@@ -47,6 +47,8 @@ export interface CreatePaymentInput {
   mobile?: string
   orderNumber: number
   shipping: number
+  /** Discount-code reduction on the items; amount = item totals − discount + shipping. */
+  discount: number
   items: PaymentLineItem[]
 }
 

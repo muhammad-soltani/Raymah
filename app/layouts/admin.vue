@@ -15,6 +15,7 @@ const sections: { to: string, label: string, icon: IconName, permission: Permiss
   { to: '/admin/attributes', label: 'ویژگی‌ها', icon: 'sparkle', permission: 'product.manage', ready: true },
   { to: '/admin/categories', label: 'دسته‌بندی‌ها', icon: 'menu', permission: 'category.manage', ready: true },
   { to: '/admin/orders', label: 'سفارش‌ها', icon: 'cart', permission: 'order.view', ready: true, badge: 'ordersToProcess' },
+  { to: '/admin/discounts', label: 'کدهای تخفیف', icon: 'sparkle', permission: 'discount.manage', ready: true },
   { to: '/admin/users', label: 'کاربران', icon: 'user', permission: 'user.view', ready: true },
   { to: '/admin/reviews', label: 'نظرات', icon: 'heart', permission: 'review.moderate', ready: true, badge: 'pendingReviews' },
   { to: '/admin/blog', label: 'وبلاگ', icon: 'info', permission: 'blog.manage', ready: true },

@@ -114,6 +114,9 @@ export interface CardToCardInfo {
 
 export interface OrderDetail extends OrderSummary {
   subtotal: number
+  /** Taken off the items by a discount code (Rial). */
+  discount: number
+  discountCode: string | null
   shipping: number
   address: OrderAddress
   note: string | null
@@ -155,4 +158,16 @@ export interface CheckoutPaymentMethod {
   available: boolean
   /** Why it is unavailable, or the gateway's own offer text. */
   note: string | null
+}
+
+/** A discount code checked against the customer's current cart (checkout preview). */
+export interface DiscountQuote {
+  code: string
+  /** e.g. «۲۰٪ (حداکثر ۵۰۰٬۰۰۰ تومان)». */
+  label: string
+  subtotal: number
+  discount: number
+  /** Recomputed on the discounted item total (free-shipping threshold). */
+  shipping: number
+  total: number
 }

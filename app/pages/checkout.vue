@@ -1,7 +1,7 @@
 <script lang="ts" setup>
 import type { ApiSuccess } from '#shared/types/api'
 import type { Address } from '#shared/types/auth'
-import type { CartView, CheckoutPaymentMethod, CheckoutResult } from '#shared/types/commerce'
+import type { CartView, CheckoutPaymentMethod, CheckoutResult, DiscountQuote } from '#shared/types/commerce'
 import type { PaymentMethod } from '#shared/utils/payment-methods'
 
 definePageMeta({ middleware: 'auth' })
@@ -26,6 +26,39 @@ watch(methods, (list) => {
   if (!list.some(m => m.method === paymentMethod.value && m.available)) paymentMethod.value = list.find(m => m.available)?.method ?? ''
 })
 const isCardToCard = computed(() => paymentMethod.value === 'card_to_card')
+
+// ---------- discount code ----------
+const codeInput = ref('')
+const discount = ref<DiscountQuote | null>(null)
+const codeError = ref('')
+const applying = ref(false)
+
+async function applyCode(code = codeInput.value) {
+  if (!code.trim()) return
+  applying.value = true
+  codeError.value = ''
+  try {
+    discount.value = (await $fetch<ApiSuccess<DiscountQuote>>('/api/v1/checkout/discount', { method: 'POST', body: { code } })).data
+    codeInput.value = discount.value.code
+  } catch (error) {
+    const parsed = parseApiError(error)
+    discount.value = null
+    codeError.value = parsed.fields.code ?? parsed.fields.discountCode ?? parsed.message
+  } finally {
+    applying.value = false
+  }
+}
+
+function removeCode() {
+  discount.value = null
+  codeInput.value = ''
+  codeError.value = ''
+}
+
+// Totals shown: the quote while a code is applied, else the cart's own.
+const totals = computed(() => discount.value
+  ? { subtotal: discount.value.subtotal, discount: discount.value.discount, shipping: discount.value.shipping, total: discount.value.total }
+  : { subtotal: view.value?.subtotal ?? 0, discount: 0, shipping: view.value?.shipping ?? 0, total: view.value?.total ?? 0 })
 
 const addressId = ref(addresses.value.find(a => a.isDefault)?.id ?? addresses.value[0]?.id ?? '')
 const note = ref('')
@@ -54,7 +87,7 @@ async function placeOrder() {
   try {
     const res = await $fetch<ApiSuccess<CheckoutResult>>('/api/v1/orders', {
       method: 'POST',
-      body: { addressId: addressId.value, paymentMethod: paymentMethod.value, note: note.value },
+      body: { addressId: addressId.value, paymentMethod: paymentMethod.value, discountCode: discount.value?.code ?? null, note: note.value },
     })
     if (res.data.redirectUrl.startsWith('/')) {
       // Card-to-card: the order page shows where to transfer and takes the transfer details.
@@ -66,9 +99,16 @@ async function placeOrder() {
     }
   } catch (error) {
     const parsed = parseApiError(error)
-    formError.value = parsed.message
-    toast.error(parsed.message)
+    formError.value = parsed.fields.discountCode ?? parsed.message
+    toast.error(formError.value)
+    if (parsed.fields.discountCode) {
+      // The code stopped being valid (used up, expired…) between applying it and ordering.
+      discount.value = null
+      codeError.value = parsed.fields.discountCode
+    }
     await Promise.all([refreshCart(), refreshMethods()])
+    // The cart may have changed: re-check a code that is still applied.
+    if (discount.value) await applyCode(discount.value.code)
     submitting.value = false
   }
 }
@@ -163,9 +203,25 @@ async function placeOrder() {
 
       <UiCard class="flex flex-col gap-4 lg:sticky lg:top-28">
         <h2 class="text-lg">پرداخت</h2>
-        <CommerceOrderTotals :subtotal="view.subtotal" :shipping="view.shipping" :total="view.total" :free-over="store.shipping.freeOver" />
+        <form v-if="!discount" class="flex flex-col gap-1" novalidate @submit.prevent="applyCode()">
+          <div class="flex items-end gap-2">
+            <div class="min-w-0 flex-1"><UiInput v-model="codeInput" label="کد تخفیف" ltr autocomplete="off" :error="codeError" /></div>
+            <UiButton type="submit" variant="secondary" :loading="applying" :disabled="!codeInput.trim()" :class="codeError ? 'mb-6' : ''">اعمال</UiButton>
+          </div>
+        </form>
+        <div v-else class="flex items-center justify-between gap-2 rounded-md border border-success/40 bg-success/8 px-3 py-2 text-sm">
+          <span class="flex flex-col">
+            <span>کد <bdi dir="ltr" class="font-bold">{{ discount.code }}</bdi> اعمال شد</span>
+            <span class="text-xs text-muted">{{ discount.label }}</span>
+          </span>
+          <UiButton size="sm" variant="ghost" @click="removeCode">حذف</UiButton>
+        </div>
+        <CommerceOrderTotals
+          :subtotal="totals.subtotal" :discount="totals.discount" :discount-code="discount?.code" :shipping="totals.shipping" :total="totals.total"
+          :free-over="store.shipping.freeOver"
+        />
         <UiButton size="lg" block :loading="submitting" :disabled="view.blocked || !addresses.length || !paymentMethod" @click="placeOrder">
-          {{ isCardToCard ? 'ثبت سفارش' : `پرداخت ${formatPrice(view.total)}` }}
+          {{ isCardToCard ? 'ثبت سفارش' : `پرداخت ${formatPrice(totals.total)}` }}
         </UiButton>
         <p class="text-center text-xs leading-6 text-muted">
           <template v-if="isCardToCard">پس از ثبت سفارش، شماره کارت فروشگاه نمایش داده می‌شود. پس از واریز، اطلاعات آن را در صفحه سفارش ثبت کنید.</template>

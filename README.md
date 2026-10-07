@@ -78,6 +78,7 @@ pnpm dev                    # http://localhost:8200
 - Payment success is decided only by server-side verification with the gateway. The callback is idempotent, and a paid order empties the purchased items from the cart.
 - Order statuses: `pending → paid → processing → preparing → shipped → completed` (or `cancelled` / `failed`). Invalid jumps are rejected. Shipping requires a tracking code. Cancelling a paid order returns its stock and marks it **refund required**.
 - The customer gets an SMS when an order is paid, shipped or cancelled.
+- **Discount codes** (Admin → کدهای تخفیف): percentage (with an optional cap) or a fixed amount in Toman, with an optional minimum order, start/end dates (Jalali, end date inclusive), total and per-customer limits, and an on/off switch. The customer enters the code at checkout. It takes money off the items only, never shipping, and free shipping is judged on the discounted amount. At least 1,000 Toman always remains to pay. The code is re-checked when the order is placed, with the code locked so limits hold under simultaneous orders. A use is released if the order fails or is cancelled before payment. Used codes can be switched off but not deleted. Wrong guesses are limited to 20 per customer per hour.
 - Shipping is a flat fee, free above a threshold. Both are set in `store.config.ts` under `shipping` (in Rial) and will be editable in admin Settings.
 
 ### Payment methods

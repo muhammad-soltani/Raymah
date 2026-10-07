@@ -155,3 +155,24 @@ export interface AdminIntegrations {
     lastSync: DigikalaSyncResult | null
   }
 }
+
+export interface AdminDiscountCode {
+  id: number
+  code: string
+  description: string | null
+  type: 'percent' | 'fixed'
+  /** percent: 1–100; fixed: Rial. */
+  value: number
+  maxDiscount: number | null
+  minSubtotal: number | null
+  startsAt: string | null
+  endsAt: string | null
+  usageLimit: number | null
+  perUserLimit: number | null
+  isActive: boolean
+  /** Uses by orders that were not failed or cancelled before payment. */
+  usedCount: number
+  /** Total taken off by those uses (Rial). */
+  totalDiscount: number
+  createdAt: string
+}

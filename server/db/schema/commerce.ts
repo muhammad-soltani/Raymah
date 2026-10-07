@@ -42,6 +42,10 @@ export const orders = pgTable('orders', {
   /** Method chosen at checkout (zarinpal, snapppay, digipay, card_to_card…). */
   paymentMethod: text('payment_method'),
   subtotal: rial('subtotal').notNull(),
+  /** Discount-code reduction on the items (never on shipping). */
+  discount: rial('discount').notNull().default(0),
+  /** The code as entered, kept even if the code is later deleted. */
+  discountCode: text('discount_code'),
   shipping: rial('shipping').notNull(),
   total: rial('total').notNull(),
   // Snapshots: the order must not change when the profile or address book changes.
@@ -61,7 +65,8 @@ export const orders = pgTable('orders', {
   index('orders_user_idx').on(t.userId, t.createdAt),
   index('orders_status_idx').on(t.status, t.createdAt),
   index('orders_pending_expiry_idx').on(t.reservedUntil).where(sql`${t.status} = 'pending'`),
-  check('orders_total_matches', sql`${t.total} = ${t.subtotal} + ${t.shipping}`),
+  check('orders_total_matches', sql`${t.total} = ${t.subtotal} - ${t.discount} + ${t.shipping}`),
+  check('orders_discount_range', sql`${t.discount} >= 0 and ${t.discount} <= ${t.subtotal}`),
 ])
 
 /** Line items with name and price snapshots taken at purchase time. */
@@ -118,3 +123,45 @@ export const payments = pgTable('payments', {
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   verifiedAt: timestamp('verified_at', { withTimezone: true }),
 }, t => [index('payments_order_idx').on(t.orderId)])
+
+export const discountType = pgEnum('discount_type', ['percent', 'fixed'])
+
+/** Discount codes customers enter at checkout. */
+export const discountCodes = pgTable('discount_codes', {
+  id: serial('id').primaryKey(),
+  /** Stored upper-case; matching is case-insensitive. */
+  code: text('code').notNull().unique(),
+  description: text('description'),
+  type: discountType('type').notNull(),
+  /** percent: 1–100; fixed: Rial. */
+  value: rial('value').notNull(),
+  /** percent only: the most it can take off (Rial). */
+  maxDiscount: rial('max_discount'),
+  /** Item total (Rial) the cart must reach. */
+  minSubtotal: rial('min_subtotal'),
+  startsAt: timestamp('starts_at', { withTimezone: true }),
+  endsAt: timestamp('ends_at', { withTimezone: true }),
+  /** Total uses across all customers (null = unlimited). */
+  usageLimit: integer('usage_limit'),
+  /** Uses per customer (null = unlimited). */
+  perUserLimit: integer('per_user_limit'),
+  isActive: boolean('is_active').notNull().default(true),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow().$onUpdate(() => new Date()),
+}, t => [
+  check('discount_codes_value_positive', sql`${t.value} > 0`),
+  check('discount_codes_percent_range', sql`${t.type} <> 'percent' or ${t.value} <= 100`),
+])
+
+/** One use of a code by an order. Released (not deleted) when the order fails or is cancelled unpaid. */
+export const discountRedemptions = pgTable('discount_redemptions', {
+  id: serial('id').primaryKey(),
+  codeId: integer('code_id').notNull().references(() => discountCodes.id, { onDelete: 'cascade' }),
+  orderId: uuid('order_id').notNull().unique().references(() => orders.id, { onDelete: 'cascade' }),
+  userId: uuid('user_id').references(() => users.id, { onDelete: 'set null' }),
+  amount: rial('amount').notNull(),
+  releasedAt: timestamp('released_at', { withTimezone: true }),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, t => [
+  index('discount_redemptions_code_idx').on(t.codeId, t.userId),
+])

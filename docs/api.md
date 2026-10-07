@@ -51,6 +51,7 @@ Base path `/api/v1`. JSON in, JSON out.
 
 | Method | Path | Access | Description |
 |---|---|---|---|
+| POST | `/api/v1/checkout/discount` | login | Checks a discount code against the signed-in customer's cart and returns the new totals. |
 | GET | `/api/v1/checkout/payment-methods` | login | Payment methods for the signed-in customer's current cart (the amount comes from the server cart). |
 
 ## contact
@@ -170,6 +171,15 @@ Base path `/api/v1`. JSON in, JSON out.
 | Method | Path | Access | Description |
 |---|---|---|---|
 | GET | `/api/v1/admin/dashboard` | `admin.access` | Dashboard; each section is included only if the admin has the matching permission. |
+
+## admin/discounts
+
+| Method | Path | Access | Description |
+|---|---|---|---|
+| GET | `/api/v1/admin/discounts` | `discount.manage` | List discounts |
+| POST | `/api/v1/admin/discounts` | `discount.manage` | Create a discount |
+| DELETE | `/api/v1/admin/discounts/:id` | `discount.manage` | Deletes an unused code; used codes must be switched off instead. |
+| PUT | `/api/v1/admin/discounts/:id` | `discount.manage` | Update a discount |
 
 ## admin/integrations
 

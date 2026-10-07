@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { DISCOUNT_CODE_PATTERN, normalizeDiscountCode } from '../utils/discount'
 import { ORDER_STATUSES } from '../utils/order-status'
 import { toEnglishDigits } from '../utils/phone'
 import { PAYMENT_METHODS } from '../utils/payment-methods'
@@ -24,6 +25,8 @@ const paymentMethod = z.enum(PAYMENT_METHODS, 'یک روش پرداخت انتخ
 export const checkoutSchema = z.object({
   addressId: z.uuid('یک نشانی برای ارسال انتخاب کنید.'),
   paymentMethod,
+  /** Optional discount code; re-checked when the order is placed. */
+  discountCode: z.string().max(40).nullish().transform(v => (v ? normalizeDiscountCode(v) : null)),
   note: z.string().trim().max(500).nullish().transform(v => v || null),
 })
 
@@ -69,3 +72,9 @@ export const orderStatusChangeSchema = z.object({
 
 export type CardReceiptInput = z.output<typeof cardReceiptSchema>
 export type GuestCartItem = z.output<typeof guestCartSchema>['items'][number]
+
+const discountCodeInput = z.string().transform(normalizeDiscountCode)
+  .pipe(z.string().regex(DISCOUNT_CODE_PATTERN, 'کد تخفیف نامعتبر است.'))
+
+/** Checkout: check a code against the current cart. */
+export const discountQuoteSchema = z.object({ code: discountCodeInput })

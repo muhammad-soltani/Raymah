@@ -18,6 +18,7 @@ export const PERMISSIONS = {
   'settings.manage': 'مدیریت تنظیمات',
   'role.manage': 'مدیریت نقش‌ها و دسترسی‌ها',
   'contact.manage': 'مدیریت پیام‌های تماس',
+  'discount.manage': 'مدیریت کدهای تخفیف',
 } as const
 
 export type Permission = keyof typeof PERMISSIONS

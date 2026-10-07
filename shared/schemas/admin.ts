@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { isValidCardNumber, isValidSheba, normalizeDigits, normalizeSheba } from '../utils/bank'
 import { HEX_COLOR } from '../utils/color'
+import { DISCOUNT_CODE_PATTERN, normalizeDiscountCode } from '../utils/discount'
 import { PAYMENT_METHODS } from '../utils/payment-methods'
 import { ALL_PERMISSIONS } from '../utils/permissions'
 
@@ -83,3 +84,35 @@ export const integrationSettingsSchema = z.object({
 })
 
 export type IntegrationSettingsInput = z.output<typeof integrationSettingsSchema>
+
+const tomanToRial = (min: number, message: string) =>
+  z.number().int(message).min(min, message).max(10_000_000_000).transform(v => v * 10)
+const optionalDate = z.iso.datetime({ offset: true, message: 'تاریخ نامعتبر است.' }).nullish().transform(v => (v ? new Date(v) : null))
+
+/** Admin form. Amounts arrive in Toman (as typed) and are stored in Rial. */
+export const discountCodeInputSchema = z.object({
+  code: z.string().transform(normalizeDiscountCode)
+    .pipe(z.string().regex(DISCOUNT_CODE_PATTERN, 'کد باید ۳ تا ۳۰ حرف انگلیسی، عدد، - یا _ باشد.')),
+  description: z.string().trim().max(200).nullish().transform(v => v || null),
+  type: z.enum(['percent', 'fixed']),
+  /** percent: 1–100; fixed: Toman. */
+  value: z.number().int('مقدار باید عدد صحیح باشد.').positive('مقدار تخفیف را وارد کنید.'),
+  maxDiscountToman: tomanToRial(1, 'سقف تخفیف نامعتبر است.').nullish().transform(v => v ?? null),
+  minSubtotalToman: tomanToRial(1, 'حداقل خرید نامعتبر است.').nullish().transform(v => v ?? null),
+  startsAt: optionalDate,
+  endsAt: optionalDate,
+  usageLimit: z.number().int().min(1, 'حداقل ۱.').max(1_000_000).nullish().transform(v => v ?? null),
+  perUserLimit: z.number().int().min(1, 'حداقل ۱.').max(1000).nullish().transform(v => v ?? null),
+  isActive: z.boolean().default(true),
+})
+  .refine(v => v.type !== 'percent' || v.value <= 100, { message: 'درصد باید بین ۱ تا ۱۰۰ باشد.', path: ['value'] })
+  .refine(v => v.type !== 'fixed' || v.value <= 10_000_000_000, { message: 'مبلغ نامعتبر است.', path: ['value'] })
+  .refine(v => !v.startsAt || !v.endsAt || v.startsAt < v.endsAt, { message: 'تاریخ پایان باید بعد از شروع باشد.', path: ['endsAt'] })
+
+export type DiscountCodeInput = z.output<typeof discountCodeInputSchema>
+
+export const discountListQuerySchema = z.object({
+  q: z.string().trim().max(40).optional(),
+  page: z.coerce.number().int().min(1).default(1).catch(1),
+  perPage: z.coerce.number().int().min(1).max(100).default(20).catch(20),
+})

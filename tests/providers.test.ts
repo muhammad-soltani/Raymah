@@ -55,6 +55,7 @@ const INPUT: CreatePaymentInput = {
   mobile: '09121234567',
   orderNumber: 100001,
   shipping: 800_000,
+  discount: 0,
   items: [{ id: 7, name: 'کیف', code: 'BAG-1', quantity: 2, unitPrice: 1_000_000, lineTotal: 2_000_000, categoryId: '3', categoryName: 'کیف' }],
 }
 

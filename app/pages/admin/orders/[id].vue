@@ -124,7 +124,7 @@ async function review(approve: boolean) {
           <h2 class="mb-2 text-lg">کالاها</h2>
           <CommerceOrderItems :items="order.items" />
           <div class="mt-4 border-t border-border pt-4">
-            <CommerceOrderTotals :subtotal="order.subtotal" :shipping="order.shipping" :total="order.total" />
+            <CommerceOrderTotals :subtotal="order.subtotal" :discount="order.discount" :discount-code="order.discountCode" :shipping="order.shipping" :total="order.total" />
           </div>
         </UiCard>
 

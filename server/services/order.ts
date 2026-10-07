@@ -11,6 +11,7 @@ import { AppError } from '../utils/api'
 import { useAppContext } from '../utils/context'
 import { getStoreConfig } from '../utils/store-config'
 import { cartLinesForCheckout, removePurchased, shippingFor, variantLabels } from './cart'
+import { evaluateDiscount, recordRedemption, releaseRedemption, totalsWithDiscount } from './discount'
 import { assertMethodEnabled, cardToCardInfo, getPaymentSettings } from './payment-settings'
 import { primaryImages, refreshProductAggregates } from './product'
 
@@ -67,6 +68,8 @@ async function transition(tx: Tx, order: OrderRow, to: OrderStatus, opts: { note
   await tx.update(orders).set({ status: to, ...opts.patch }).where(eq(orders.id, order.id))
   await tx.insert(orderStatusHistory).values({ orderId: order.id, fromStatus: order.status, toStatus: to, note: opts.note ?? null, changedBy: opts.by ?? null })
   if (to === 'cancelled' || to === 'failed') await releaseStock(tx, order)
+  // An order that will never be paid gives its discount-code use back.
+  if (to === 'failed' || (to === 'cancelled' && order.paymentStatus === 'unpaid')) await releaseRedemption(tx, order.id)
 }
 
 /** Customer SMS; a failed send is logged and never blocks the order change. */
@@ -88,7 +91,7 @@ async function notify(phone: string, template: SmsTemplateKey, args: (string | n
  * Creates a pending order from the user's cart and reserves stock, all in one transaction.
  * Prices, availability and totals are computed here — never taken from the client.
  */
-export async function createOrder(userId: string, input: { addressId: string, note: string | null, paymentMethod: PaymentMethod }) {
+export async function createOrder(userId: string, input: { addressId: string, note: string | null, paymentMethod: PaymentMethod, discountCode?: string | null }) {
   const { db } = useAppContext()
   await assertMethodEnabled(input.paymentMethod)
   const reserveFor = await reservationMs(input.paymentMethod)
@@ -145,13 +148,20 @@ export async function createOrder(userId: string, input: { addressId: string, no
     }
 
     const subtotal = items.reduce((sum, i) => sum + i.lineTotal, 0)
-    const shipping = shippingFor(subtotal, config.shipping)
+    // The code is checked again here, under a row lock, whatever the checkout page showed.
+    const applied = input.discountCode ? await evaluateDiscount(tx, input.discountCode, userId, subtotal, { lock: true }) : null
+    // Free shipping is judged on what the customer actually pays for the items.
+    const { discount, shipping } = applied
+      ? totalsWithDiscount(subtotal, applied.amount, config.shipping)
+      : { discount: 0, shipping: shippingFor(subtotal, config.shipping) }
     const customerName = [user.firstName, user.lastName].filter(Boolean).join(' ') || address.recipientName
     const [order] = await tx.insert(orders).values({
       userId,
       subtotal,
+      discount,
+      discountCode: applied?.rule.code ?? null,
       shipping,
-      total: subtotal + shipping,
+      total: subtotal - discount + shipping,
       customerName,
       customerPhone: user.phone,
       address: {
@@ -168,6 +178,7 @@ export async function createOrder(userId: string, input: { addressId: string, no
     }).returning()
     await tx.insert(orderItems).values(items.map(i => ({ ...i, orderId: order!.id })))
     await tx.insert(orderStatusHistory).values({ orderId: order!.id, toStatus: 'pending', changedBy: userId })
+    if (applied) await recordRedemption(tx, { codeId: applied.rule.id, orderId: order!.id, userId, amount: discount })
     for (const productId of new Set(items.map(i => i.productId))) await refreshProductAggregates(tx, productId)
     return order!.id
   })
@@ -225,6 +236,7 @@ export async function startPayment(orderId: string): Promise<CheckoutResult> {
       mobile: order.customerPhone,
       orderNumber: order.number,
       shipping: order.shipping,
+      discount: order.discount,
       items: await paymentLines(orderId),
     })
     await db.update(payments).set({ authority, meta: meta ?? null }).where(eq(payments.id, payment!.id))
@@ -541,6 +553,8 @@ async function detail(order: OrderRow): Promise<OrderDetail> {
   return {
     ...summary!,
     subtotal: order.subtotal,
+    discount: order.discount,
+    discountCode: order.discountCode,
     shipping: order.shipping,
     address: order.address,
     note: order.note,
