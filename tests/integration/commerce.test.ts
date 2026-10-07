@@ -255,6 +255,7 @@ describe.skipIf(!TEST_DATABASE_URL)('commerce (integration)', () => {
       await addToCart(user.id, item.variantId, quantity)
       const { orderId } = await createOrder(user.id, { addressId: address.id, paymentMethod: 'fake', note: null })
       await pay(orderId)
+      expect(t.recorder.messages.at(-1)).toMatchObject({ phone: user.phone, template: 'order_paid' })
       return { orderId, item, admin: user.id }
     }
 
@@ -265,13 +266,15 @@ describe.skipIf(!TEST_DATABASE_URL)('commerce (integration)', () => {
       await changeOrderStatus(orderId, 'preparing', { note: null, trackingCode: null, by: admin })
       await expectAppError(changeOrderStatus(orderId, 'shipped', { note: null, trackingCode: null, by: admin }), 'VALIDATION_ERROR')
       await changeOrderStatus(orderId, 'shipped', { note: null, trackingCode: '123456789', by: admin })
+      const order = await getAdminOrder(orderId)
+      expect(t.recorder.messages.at(-1)).toMatchObject({ template: 'order_shipped', args: [String(order.number), '123456789'] })
       await changeOrderStatus(orderId, 'completed', { note: 'تحویل شد', trackingCode: null, by: admin })
       await expectAppError(changeOrderStatus(orderId, 'cancelled', { note: null, trackingCode: null, by: admin }), 'CONFLICT')
 
-      const order = await getAdminOrder(orderId)
-      expect(order.history.map(h => h.status)).toEqual(['pending', 'paid', 'processing', 'preparing', 'shipped', 'completed'])
-      expect(order.trackingCode).toBe('123456789')
-      expect(order.allowedTransitions).toEqual([])
+      const final = await getAdminOrder(orderId)
+      expect(final.history.map(h => h.status)).toEqual(['pending', 'paid', 'processing', 'preparing', 'shipped', 'completed'])
+      expect(final.trackingCode).toBe('123456789')
+      expect(final.allowedTransitions).toEqual([])
     })
 
     it('cancelling a paid order returns stock once and flags a refund', async () => {

@@ -37,11 +37,13 @@ export function createKavenegarSms(options: KavenegarOptions): SmsProvider {
 
   return {
     name: 'kavenegar',
-    async sendOtp(phone, code) {
-      if (!options.otpTemplate) throw new SmsError('Kavenegar OTP template is not configured')
-      await call('verify/lookup.json', { receptor: phone, token: code, template: options.otpTemplate })
-    },
-    async sendMessage(phone, text) {
+    async send(phone, { template, args, text }) {
+      // Login codes use the Verify (lookup) template; other messages are sent as plain text.
+      if (template === 'otp') {
+        if (!options.otpTemplate) throw new SmsError('Kavenegar OTP template is not configured')
+        await call('verify/lookup.json', { receptor: phone, token: args[0]!, template: options.otpTemplate })
+        return
+      }
       await call('sms/send.json', { receptor: phone, message: text, ...(options.sender ? { sender: options.sender } : {}) })
     },
   }

@@ -1,8 +1,10 @@
 import { createHmac, randomInt, timingSafeEqual } from 'node:crypto'
 import { and, count, desc, eq, gt, isNull, lt } from 'drizzle-orm'
+import { renderSmsTemplate } from '#shared/utils/sms-templates'
 import { otpCodes } from '../db/schema'
 import { AppError } from '../utils/api'
 import { useAppContext } from '../utils/context'
+import { getStoreConfig } from '../utils/store-config'
 
 export type OtpPurpose = 'login' | 'reset_password'
 
@@ -71,7 +73,8 @@ export async function requestOtp({ phone, purpose, ip = null, send = true }: Req
 
   if (send) {
     try {
-      await sms.sendOtp(phone, code)
+      const { name } = await getStoreConfig()
+      await sms.send(phone, { template: 'otp', args: [code], text: renderSmsTemplate('otp', name, [code]) })
     } catch (error) {
       console.error('[otp] SMS delivery failed', error)
       throw new AppError('INTERNAL_ERROR', 'ارسال پیامک ناموفق بود. لطفاً دوباره تلاش کنید.')

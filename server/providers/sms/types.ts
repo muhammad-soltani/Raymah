@@ -1,8 +1,13 @@
-/** SMS abstraction. Auth and business logic depend only on this interface. */
+import type { SmsTemplateKey } from '#shared/utils/sms-templates'
+
+/**
+ * SMS abstraction. Every message is one of the templates in shared/utils/sms-templates.ts:
+ * providers with patterns (Melipayamak) send the pattern code and `args`; others send `text`,
+ * the template already rendered with those values.
+ */
 export interface SmsProvider {
   readonly name: string
-  sendOtp(phone: string, code: string): Promise<void>
-  sendMessage(phone: string, text: string): Promise<void>
+  send(phone: string, message: { template: SmsTemplateKey, args: string[], text: string }): Promise<void>
 }
 
 export class SmsError extends Error {

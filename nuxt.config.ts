@@ -59,10 +59,12 @@ export default defineNuxtConfig({
     kavenegarSender: '',
     /** API key from console.melipayamak.com. */
     melipayamakApiKey: '',
-    /** Id of the approved OTP pattern (bodyId); its text contains {0}. */
+    /** Pattern codes (bodyId) of the approved patterns; texts are in shared/utils/sms-templates.ts. */
     melipayamakOtpBodyId: '',
-    /** Own sender line for order notifications (optional). */
-    melipayamakSender: '',
+    melipayamakPatternOrderPaid: '',
+    melipayamakPatternOrderShipped: '',
+    melipayamakPatternOrderCancelled: '',
+    melipayamakPatternCardPaymentRejected: '',
     /** Where uploaded images are stored (a Docker volume in production). */
     uploadDir: './.data/uploads',
     /** "fake" adds the development gateway. Real gateways are enabled by their credentials below. */

@@ -10,18 +10,26 @@ export interface SmsConfig {
   kavenegarSender: string
   melipayamakApiKey: string
   melipayamakOtpBodyId: string
-  melipayamakSender: string
+  melipayamakPatternOrderPaid: string
+  melipayamakPatternOrderShipped: string
+  melipayamakPatternOrderCancelled: string
+  melipayamakPatternCardPaymentRejected: string
 }
 
 /** Picks the SMS implementation from config. Add new providers here. */
 export function createSmsProvider(config: SmsConfig): SmsProvider {
   switch (config.smsProvider) {
     case 'melipayamak':
-      // String(): Nuxt parses numeric-looking env values (usernames, line numbers, ids) into numbers.
+      // String(): Nuxt parses numeric-looking env values (pattern codes) into numbers.
       return createMelipayamakSms({
         apiKey: String(config.melipayamakApiKey),
-        otpBodyId: String(config.melipayamakOtpBodyId),
-        sender: String(config.melipayamakSender) || undefined,
+        patterns: {
+          otp: String(config.melipayamakOtpBodyId ?? ''),
+          order_paid: String(config.melipayamakPatternOrderPaid ?? ''),
+          order_shipped: String(config.melipayamakPatternOrderShipped ?? ''),
+          order_cancelled: String(config.melipayamakPatternOrderCancelled ?? ''),
+          card_payment_rejected: String(config.melipayamakPatternCardPaymentRejected ?? ''),
+        },
       })
     case 'kavenegar':
       return createKavenegarSms({

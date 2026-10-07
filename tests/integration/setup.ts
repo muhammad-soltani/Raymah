@@ -15,17 +15,18 @@ import { invalidateStoreConfig } from '../../server/utils/store-config'
 
 export const TEST_DATABASE_URL = process.env.TEST_DATABASE_URL
 
-/** SMS provider that records codes so tests can read them. */
+/** SMS provider that records codes and notifications so tests can read them. */
 export function createRecordingSms() {
   const sent: { phone: string, code: string }[] = []
+  const messages: { phone: string, template: string, args: string[], text: string }[] = []
   const sms: SmsProvider = {
     name: 'test',
-    async sendOtp(phone, code) {
-      sent.push({ phone, code })
+    async send(phone, { template, args, text }) {
+      if (template === 'otp') sent.push({ phone, code: args[0]! })
+      else messages.push({ phone, template, args, text })
     },
-    async sendMessage() {},
   }
-  return { sms, sent, lastCode: (phone: string) => sent.findLast(s => s.phone === phone)?.code }
+  return { sms, sent, messages, lastCode: (phone: string) => sent.findLast(s => s.phone === phone)?.code }
 }
 
 /** Creates the test database if needed, migrates it, and installs the app context. */
@@ -58,6 +59,7 @@ export async function setupTestDb() {
     await db.execute(sql`delete from roles where is_system = false`)
     invalidateStoreConfig()
     recorder.sent.length = 0
+    recorder.messages.length = 0
   }
 
   async function close() {

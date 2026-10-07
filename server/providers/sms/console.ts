@@ -4,11 +4,8 @@ import type { SmsProvider } from './types'
 export function createConsoleSms(): SmsProvider {
   return {
     name: 'console',
-    async sendOtp(phone, code) {
-      console.info(`[sms:console] OTP for ${phone}: ${code}`)
-    },
-    async sendMessage(phone, text) {
-      console.info(`[sms:console] to ${phone}: ${text}`)
+    async send(phone, { template, text }) {
+      console.info(`[sms:console] ${template} to ${phone}:\n${text}`)
     },
   }
 }

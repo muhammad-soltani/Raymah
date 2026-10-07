@@ -55,10 +55,19 @@ Safety checks at startup:
 
 ### SMS
 
-**Melipayamak** (`NUXT_SMS_PROVIDER=melipayamak`):
-1. In the panel, under *وب‌سرویس خدماتی (پیامک‌های الگو)*, create a pattern whose text contains `{0}`, e.g. `کد ورود شما به رایماه: {0}`. Once it is approved, put its number (bodyId) in `NUXT_MELIPAYAMAK_OTP_BODY_ID`. Pattern messages go out on the shared service line, so they also reach numbers that block advertising SMS.
-2. Set `NUXT_MELIPAYAMAK_API_KEY` to the API key from console.melipayamak.com.
-3. Optional: `NUXT_MELIPAYAMAK_SENDER` = your own line number. Order notifications ("shipped", "cancelled", "card transfer rejected") are sent from it. Without it, login codes still work and notifications are skipped (logged as a warning).
+**Melipayamak** (`NUXT_SMS_PROVIDER=melipayamak`). Every SMS is an approved pattern on the shared service line, so no sender line of your own is needed and messages reach numbers that block advertising.
+1. Set `NUXT_MELIPAYAMAK_API_KEY` to the API key from console.melipayamak.com.
+2. In the panel, register one pattern per message. Use the texts below; the values are `{0}`, `{1}`… in this order. Once each is approved, put its code in `.env`.
+
+| Message | `.env` | Values | Pattern text |
+|---|---|---|---|
+| Login code | `NUXT_MELIPAYAMAK_OTP_BODY_ID` | {0} code | رایماه / کد ورود شما: {0} / این کد را در اختیار دیگران قرار ندهید. |
+| Order paid | `NUXT_MELIPAYAMAK_PATTERN_ORDER_PAID` | {0} order number | رایماه / سفارش {0} با موفقیت پرداخت شد و به‌زودی آماده ارسال می‌شود. / سپاس از خرید شما |
+| Order shipped | `NUXT_MELIPAYAMAK_PATTERN_ORDER_SHIPPED` | {0} order number, {1} tracking code | رایماه / سفارش {0} ارسال شد. / کد رهگیری مرسوله: {1} |
+| Order cancelled | `NUXT_MELIPAYAMAK_PATTERN_ORDER_CANCELLED` | {0} order number | رایماه / سفارش {0} لغو شد. اگر مبلغی پرداخت کرده‌اید، بازگردانده می‌شود. |
+| Card transfer rejected | `NUXT_MELIPAYAMAK_PATTERN_CARD_PAYMENT_REJECTED` | {0} order number | رایماه / واریز کارت به کارت سفارش {0} تأیید نشد. لطفاً دلیل را در صفحه سفارش ببینید و اطلاعات درست را ثبت کنید. |
+
+Each « / » is a line break. The wording lives in `shared/utils/sms-templates.ts`; keep the two in sync. A message whose code is empty is skipped and logged. Login needs the login-code pattern.
 
 **Kavenegar** (`NUXT_SMS_PROVIDER=kavenegar`): create a *Verify (lookup)* template whose text contains `%token` and put its name in `NUXT_KAVENEGAR_OTP_TEMPLATE`, along with `NUXT_KAVENEGAR_API_KEY`.
 

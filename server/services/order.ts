@@ -3,6 +3,7 @@ import type { CardReceiptInput } from '#shared/schemas/commerce'
 import type { AdminOrderDetail, AdminOrderRow, CheckoutResult, OrderDetail, OrderSummary } from '#shared/types/commerce'
 import { canTransition, manualTransitions, ORDER_STATUS_LABELS, type OrderStatus } from '#shared/utils/order-status'
 import { PAYMENT_METHODS, type PaymentMethod } from '#shared/utils/payment-methods'
+import { renderSmsTemplate, type SmsTemplateKey } from '#shared/utils/sms-templates'
 import { toEnglishDigits } from '#shared/utils/phone'
 import { addresses, categories, orderItems, orders, orderStatusHistory, payments, products, productVariants, users } from '../db/schema'
 import type { PaymentLineItem } from '../providers/payment'
@@ -68,11 +69,14 @@ async function transition(tx: Tx, order: OrderRow, to: OrderStatus, opts: { note
   if (to === 'cancelled' || to === 'failed') await releaseStock(tx, order)
 }
 
-async function notify(phone: string, text: string) {
+/** Customer SMS; a failed send is logged and never blocks the order change. */
+async function notify(phone: string, template: SmsTemplateKey, args: (string | number)[]) {
   try {
-    await useAppContext().sms.sendMessage(phone, text)
+    const values = args.map(String)
+    const { name } = await getStoreConfig()
+    await useAppContext().sms.send(phone, { template, args: values, text: renderSmsTemplate(template, name, values) })
   } catch (error) {
-    console.error('[order] SMS notification failed', error)
+    console.error(`[order] SMS "${template}" failed`, error)
   }
 }
 
@@ -265,8 +269,7 @@ async function settlePaidOrder(tx: Tx, orderId: string, refId: string, by: strin
 }
 
 async function notifyPaid(order: OrderRow) {
-  const config = await getStoreConfig()
-  await notify(order.customerPhone, `${config.name}: سفارش ${order.number} با موفقیت پرداخت شد. سپاس از خرید شما.`)
+  await notify(order.customerPhone, 'order_paid', [order.number])
 }
 
 // ---------------------------------------------------------------------------
@@ -417,8 +420,7 @@ export async function reviewCardPayment(adminId: string, orderId: string, input:
   if (outcome.approved && outcome.paid) {
     await notifyPaid(outcome.order)
   } else if (!outcome.approved) {
-    const config = await getStoreConfig()
-    await notify(outcome.order.customerPhone, `${config.name}: پرداخت کارت به کارت سفارش ${outcome.order.number} تأیید نشد. لطفاً جزئیات را در صفحه سفارش ببینید.`)
+    await notify(outcome.order.customerPhone, 'card_payment_rejected', [outcome.order.number])
   }
   return getAdminOrder(orderId)
 }
@@ -471,12 +473,11 @@ export async function changeOrderStatus(orderId: string, to: OrderStatus, opts: 
     return { ...order, trackingCode: opts.trackingCode ?? order.trackingCode }
   })
 
-  const config = await getStoreConfig()
   if (to === 'shipped') {
     await reportShipment(order)
-    await notify(order.customerPhone, `${config.name}: سفارش ${order.number} ارسال شد. کد رهگیری: ${order.trackingCode}`)
+    await notify(order.customerPhone, 'order_shipped', [order.number, order.trackingCode ?? ''])
   } else if (to === 'cancelled') {
-    await notify(order.customerPhone, `${config.name}: سفارش ${order.number} لغو شد.`)
+    await notify(order.customerPhone, 'order_cancelled', [order.number])
   }
 }
 
